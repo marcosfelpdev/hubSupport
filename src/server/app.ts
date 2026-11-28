@@ -15,6 +15,7 @@ import agendaRoutes from "./routes/agenda.routes";
 import clientsRoutes from "./routes/clients.routes";
 import categoriesRoutes from "./routes/categories.routes";
 import cardsRoutes from "./routes/cards.routes";
+import importantLinksRoutes from "./routes/importantLinks.routes";
 import { getFileStream } from "./services/r2Storage";
 import { getLatestApkVersion } from "./phoneFinder/apkVersionService";
 
@@ -120,6 +121,7 @@ app.use("/api/agenda", agendaRoutes);
 app.use("/api/clients", clientsRoutes);
 app.use("/api/categories", categoriesRoutes);
 app.use("/api/cards", cardsRoutes);
+app.use("/api/important-links", importantLinksRoutes);
 
 // Servir frontend SPA compilado se existir (Modo Produção ou Build Estática)
 const DIST_DIR = path.join(process.cwd(), "dist");
