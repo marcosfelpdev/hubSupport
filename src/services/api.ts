@@ -50,6 +50,21 @@ export interface TagItem {
   };
 }
 
+export interface ImportantLinkItem {
+  id: string;
+  title: string;
+  url: string;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ImportantLinkPayload {
+  title: string;
+  url: string;
+  order?: number;
+}
+
 export interface WorkLogCategoryItem {
   id: string;
   slug: string;
@@ -710,6 +725,38 @@ export const api = {
     },
     async delete(id: string): Promise<{ success: boolean }> {
       return request<{ success: boolean }>(`/api/tags/${id}`, {
+        method: "DELETE",
+      });
+    },
+  },
+
+  // Links Importantes Compartilhados
+  importantLinks: {
+    async getAll(): Promise<ImportantLinkItem[]> {
+      return request<ImportantLinkItem[]>("/api/important-links");
+    },
+    async create(
+      data: ImportantLinkPayload
+    ): Promise<{ success: boolean; link: ImportantLinkItem }> {
+      return request<{ success: boolean; link: ImportantLinkItem }>("/api/important-links", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+    },
+    async update(
+      id: string,
+      data: ImportantLinkPayload
+    ): Promise<{ success: boolean; link: ImportantLinkItem }> {
+      return request<{ success: boolean; link: ImportantLinkItem }>(
+        `/api/important-links/${id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(data),
+        }
+      );
+    },
+    async delete(id: string): Promise<{ success: boolean }> {
+      return request<{ success: boolean }>(`/api/important-links/${id}`, {
         method: "DELETE",
       });
     },

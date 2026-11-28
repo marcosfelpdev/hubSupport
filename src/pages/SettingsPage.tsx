@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { TagItem, WorkLogCategoryItem, api } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
 import TagBadge from "@/components/TagBadge";
 import CategoryIconPicker, { getCategoryIconComponent } from "@/components/CategoryIconPicker";
 import ThemeSettingsSection from "@/components/settings/ThemeSettingsSection";
+import ImportantLinksSettingsSection from "@/components/settings/ImportantLinksSettingsSection";
 import {
   Tag as TagIcon,
   Plus,
@@ -15,6 +17,7 @@ import {
   HelpCircle,
   Layers,
   LayoutGrid,
+  Link2,
   X,
   Bell,
   Lock,
@@ -40,8 +43,11 @@ const PRESET_COLORS = [
 export default function SettingsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "ADMIN";
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<"appearance" | "tags" | "categories">("appearance");
+  const [activeTab, setActiveTab] = useState<
+    "appearance" | "tags" | "links" | "categories"
+  >(() => (searchParams.get("tab") === "links" ? "links" : "appearance"));
   const [tags, setTags] = useState<TagItem[]>([]);
   const [categories, setCategories] = useState<WorkLogCategoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -89,10 +95,25 @@ export default function SettingsPage() {
   }, [isAdmin]);
 
   useEffect(() => {
+    if (searchParams.get("tab") === "links") {
+      setActiveTab("links");
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     if (!isAdmin && activeTab === "categories") {
       setActiveTab("appearance");
     }
   }, [isAdmin, activeTab]);
+
+  function handleSelectTab(tab: "appearance" | "tags" | "links" | "categories") {
+    setActiveTab(tab);
+    if (tab === "links") {
+      setSearchParams({ tab: "links" }, { replace: true });
+    } else if (searchParams.has("tab")) {
+      setSearchParams({}, { replace: true });
+    }
+  }
 
   async function fetchTags() {
     try {
@@ -309,7 +330,7 @@ export default function SettingsPage() {
         <div className="flex gap-2 overflow-x-auto border-b border-slate-200 dark:border-slate-800 mt-6">
           <button
             type="button"
-            onClick={() => setActiveTab("appearance")}
+            onClick={() => handleSelectTab("appearance")}
             className={`shrink-0 whitespace-nowrap flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === "appearance"
                 ? "border-brand-accent text-brand-accent dark:border-white dark:text-white"
@@ -325,7 +346,7 @@ export default function SettingsPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab("tags")}
+            onClick={() => handleSelectTab("tags")}
             className={`shrink-0 whitespace-nowrap flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === "tags"
                 ? "border-brand-accent text-brand-accent dark:border-white dark:text-white"
@@ -339,10 +360,26 @@ export default function SettingsPage() {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => handleSelectTab("links")}
+            className={`shrink-0 whitespace-nowrap flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition-colors cursor-pointer ${
+              activeTab === "links"
+                ? "border-brand-accent text-brand-accent dark:border-white dark:text-white"
+                : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            <Link2 className="w-4 h-4" />
+            <span>Links Importantes</span>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 ml-1">
+              Equipe
+            </span>
+          </button>
+
           {isAdmin && (
             <button
               type="button"
-              onClick={() => setActiveTab("categories")}
+              onClick={() => handleSelectTab("categories")}
               className={`shrink-0 whitespace-nowrap flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition-colors cursor-pointer ${
                 activeTab === "categories"
                   ? "border-brand-accent text-brand-accent dark:border-white dark:text-white"
@@ -376,6 +413,19 @@ export default function SettingsPage() {
 
       {/* Conteúdo da Aba: Aparência */}
       {activeTab === "appearance" && <ThemeSettingsSection />}
+
+      {/* Conteúdo da Aba: Links Importantes */}
+      {activeTab === "links" && (
+        <ImportantLinksSettingsSection
+          onSuccess={(message) => {
+            setSuccessMessage(message);
+            setTimeout(() => {
+              setSuccessMessage(null);
+            }, 4000);
+          }}
+          onError={(message) => setError(message)}
+        />
+      )}
 
       {/* Conteúdo da Aba: Formato de Formulário (Tags Mestre) */}
       {activeTab === "tags" && (
