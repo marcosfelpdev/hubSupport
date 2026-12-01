@@ -1,5 +1,5 @@
 import { Request, RequestHandler, Response, Router } from "express";
-import { authenticateToken } from "../auth";
+import { authenticateToken, requireAdmin } from "../auth";
 import {
   enrichCardWithStatus,
   PhoneFinderRuntime,
@@ -32,6 +32,30 @@ export function createCardsRouter(
       res.status(500).json({ error: "Erro ao listar cards do Phone Finder." });
     }
   });
+
+  // GET /api/cards/diagnostics — Telemetria de conexões, quedas e saúde do Localizador (apenas ADMIN)
+  router.get(
+    "/diagnostics",
+    requireAdmin,
+    async (_req: Request, res: Response): Promise<void> => {
+      try {
+        const cards = await runtime.cardRepository.findAll();
+        const snapshot = runtime.diagnosticsService.getSnapshot(
+          runtime.presenceService,
+          cards
+        );
+        res.json(snapshot);
+      } catch (error) {
+        console.error(
+          "[PhoneFinder][Cards] Erro ao gerar diagnósticos:",
+          error
+        );
+        res
+          .status(500)
+          .json({ error: "Erro ao consultar diagnósticos do Localizador." });
+      }
+    }
+  );
 
   // GET /api/cards/:id — Consulta um card específico
   router.get("/:id", async (req: Request, res: Response): Promise<void> => {

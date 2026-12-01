@@ -16,12 +16,14 @@ export class PresenceService {
   private readonly batteryMap = new Map<string, BatteryTelemetry>();
   private readonly appVersionMap = new Map<string, AppVersionInfo>();
   private readonly deviceToCardId = new Map<string, string>();
+  private readonly hasPushTokenMap = new Map<string, boolean>();
 
   registerSocket(
     deviceId: string,
     socketId: string,
     version?: SocketVersionInput,
-    cardId?: string
+    cardId?: string,
+    hasPushToken?: boolean
   ): void {
     const previousDeviceId = this.socketToDevice.get(socketId);
     if (previousDeviceId && previousDeviceId !== deviceId) {
@@ -44,6 +46,10 @@ export class PresenceService {
 
     if (cardId) {
       this.setCardId(deviceId, cardId);
+    }
+
+    if (hasPushToken !== undefined) {
+      this.setHasPushToken(deviceId, hasPushToken);
     }
 
     if (
@@ -137,6 +143,23 @@ export class PresenceService {
     return this.deviceToCardId.get(deviceId) ?? null;
   }
 
+  setHasPushToken(deviceId: string, hasPushToken: boolean): void {
+    this.hasPushTokenMap.set(deviceId, Boolean(hasPushToken));
+  }
+
+  getHasPushToken(deviceId: string): boolean | null {
+    const value = this.hasPushTokenMap.get(deviceId);
+    return value === undefined ? null : value;
+  }
+
+  getActiveSocketCount(): number {
+    return this.socketToDevice.size;
+  }
+
+  getOnlineDeviceCount(): number {
+    return this.deviceSockets.size;
+  }
+
   clearDevice(deviceId: string): string[] {
     const activeSockets = this.getSockets(deviceId);
     for (const socketId of activeSockets) {
@@ -146,6 +169,7 @@ export class PresenceService {
     this.batteryMap.delete(deviceId);
     this.appVersionMap.delete(deviceId);
     this.deviceToCardId.delete(deviceId);
+    this.hasPushTokenMap.delete(deviceId);
     return activeSockets;
   }
 }

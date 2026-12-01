@@ -111,6 +111,9 @@ function getDeviceClientKey(socket: DeviceSocket): string {
   return rawIp && rawIp.trim().length > 0 ? rawIp.trim() : socket.id;
 }
 
+export const PHONE_FINDER_PING_INTERVAL_MS = 25_000;
+export const PHONE_FINDER_PING_TIMEOUT_MS = 45_000;
+
 export function attachPhoneFinderSocketServer(
   httpServer: HttpServer,
   runtime: PhoneFinderRuntime,
@@ -121,8 +124,13 @@ export function attachPhoneFinderSocketServer(
       origin: true,
       credentials: true,
     },
-    pingTimeout: 120_000,
-    pingInterval: 45_000,
+    pingTimeout: PHONE_FINDER_PING_TIMEOUT_MS,
+    pingInterval: PHONE_FINDER_PING_INTERVAL_MS,
+  });
+
+  runtime.diagnosticsService.setSocketConfig({
+    pingIntervalMs: PHONE_FINDER_PING_INTERVAL_MS,
+    pingTimeoutMs: PHONE_FINDER_PING_TIMEOUT_MS,
   });
 
   const verifyToken = options?.verifyToken ?? verifySessionToken;
@@ -313,6 +321,8 @@ export function attachPhoneFinderSocketServer(
   // Namespace /device — conexões exclusivas dos celulares (sem login de usuário)
   // ---------------------------------------------------------------------------
   deviceNs.on("connection", (socket) => {
+    runtime.diagnosticsService.recordSocketConnect(socket.id);
+
     socket.on("pairing:submit", async (payload: PairingSubmitPayload) => {
       try {
         const code = typeof payload?.code === "string" ? payload.code.trim() : "";
@@ -367,7 +377,13 @@ export function attachPhoneFinderSocketServer(
           result.deviceId,
           socket.id,
           undefined,
-          result.card.id
+          result.card.id,
+          Boolean(result.card.pushToken)
+        );
+        runtime.diagnosticsService.recordDeviceIdentify(
+          result.deviceId,
+          result.card.id,
+          socket.id
         );
 
         socket.emit("pairing:result", {
@@ -543,7 +559,13 @@ export function attachPhoneFinderSocketServer(
                         : null,
                   }
                 : undefined,
-              card.id
+              card.id,
+              Boolean(card.pushToken)
+            );
+            runtime.diagnosticsService.recordDeviceIdentify(
+              deviceId,
+              card.id,
+              socket.id
             );
 
             socket.emit("pairing:result", {
@@ -677,7 +699,13 @@ export function attachPhoneFinderSocketServer(
                       : null,
                 }
               : undefined,
-            card.id
+            card.id,
+            Boolean(card.pushToken)
+          );
+          runtime.diagnosticsService.recordDeviceIdentify(
+            deviceId,
+            card.id,
+            socket.id
           );
 
           const appVersion = runtime.presenceService.getAppVersion(deviceId);
@@ -840,17 +868,70 @@ export function attachPhoneFinderSocketServer(
     socket.on("alert:ack", handleDeviceAck);
     socket.on("vibrate:ack", handleDeviceAck);
 
-    socket.on("disconnect", async () => {
+    socket.on("disconnect", async (reason: string) => {
       try {
         const unregistered = runtime.presenceService.unregisterSocket(socket.id);
+        const cachedCardId = unregistered
+          ? runtime.presenceService.getCardId(unregistered.deviceId)
+          : null;
+
+        const { sessionDurationMs } =
+          runtime.diagnosticsService.recordSocketDisconnect({
+            socketId: socket.id,
+            reason,
+            deviceId: unregistered?.deviceId ?? null,
+            cardId: cachedCardId,
+            wentOffline: Boolean(unregistered?.wentOffline),
+          });
+
+        if (unregistered) {
+          console.info(
+            `[PhoneFinder][Socket][/device] Disconnect device=${unregistered.deviceId} card=${cachedCardId ?? "unknown"} socket=${socket.id} reason=${reason} wentOffline=${unregistered.wentOffline} durationMs=${sessionDurationMs ?? -1}`
+          );
+        }
+
         if (!unregistered || !unregistered.wentOffline) {
           return;
         }
 
-        const card = await runtime.cardRepository.findByDeviceId(
+        const cachedHasPushToken = runtime.presenceService.getHasPushToken(
           unregistered.deviceId
         );
-        if (!card || card.pairedDeviceId !== unregistered.deviceId) {
+
+        let cardId = cachedCardId;
+        let hasPushToken = cachedHasPushToken;
+
+        // Caminho rápido em memória (0 queries no banco e sem janela assíncrona de race condition)
+        if (cardId === null || hasPushToken === null) {
+          const card = await runtime.cardRepository.findByDeviceId(
+            unregistered.deviceId
+          );
+          if (!card || card.pairedDeviceId !== unregistered.deviceId) {
+            return;
+          }
+
+          // Guarda crítica contra race condition: se o aparelho já reconectou em outro socket durante o await, não sobrescrever com offline
+          if (runtime.presenceService.isOnline(unregistered.deviceId)) {
+            runtime.diagnosticsService.recordDisconnectSuperseded(
+              unregistered.deviceId,
+              card.id,
+              socket.id,
+              reason
+            );
+            return;
+          }
+
+          cardId = card.id;
+          hasPushToken = Boolean(card.pushToken);
+        }
+
+        if (runtime.presenceService.isOnline(unregistered.deviceId)) {
+          runtime.diagnosticsService.recordDisconnectSuperseded(
+            unregistered.deviceId,
+            cardId,
+            socket.id,
+            reason
+          );
           return;
         }
 
@@ -859,10 +940,10 @@ export function attachPhoneFinderSocketServer(
         );
 
         broadcastDeviceStatus({
-          cardId: card.id,
+          cardId,
           status: "offline",
           deviceId: unregistered.deviceId,
-          hasPushToken: Boolean(card.pushToken),
+          hasPushToken,
           appVersionCode: appVersion?.appVersionCode ?? null,
           appVersionName: appVersion?.appVersionName ?? null,
         });

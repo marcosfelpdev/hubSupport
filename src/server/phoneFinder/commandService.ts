@@ -335,6 +335,8 @@ export class CommandService {
               );
             });
 
+          this.presenceService.setHasPushToken(params.deviceId, false);
+
           const appVersion = this.presenceService.getAppVersion(
             params.deviceId
           );
