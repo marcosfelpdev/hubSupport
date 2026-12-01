@@ -3,6 +3,10 @@ import {
   PrismaPhoneCardRepository,
 } from "./cardRepository";
 import { CommandService, CommandServiceOptions } from "./commandService";
+import {
+  ConnectionDiagnosticsOptions,
+  ConnectionDiagnosticsService,
+} from "./diagnosticsService";
 import { FcmService, IFcmService } from "./fcmService";
 import { PairingService, PairingServiceOptions } from "./pairingService";
 import { PresenceService } from "./presenceService";
@@ -33,6 +37,7 @@ export interface PhoneFinderRuntime {
   cardRepository: IPhoneCardRepository;
   pairingService: PairingService;
   presenceService: PresenceService;
+  diagnosticsService: ConnectionDiagnosticsService;
   fcmService: IFcmService;
   commandService: CommandService;
   setRealtimeTransport: (transport: PhoneFinderRealtimeTransport) => void;
@@ -44,6 +49,8 @@ export interface PhoneFinderRuntime {
 export interface PhoneFinderRuntimeOverrides {
   cardRepository?: IPhoneCardRepository;
   presenceService?: PresenceService;
+  diagnosticsService?: ConnectionDiagnosticsService;
+  diagnosticsOptions?: ConnectionDiagnosticsOptions;
   fcmService?: IFcmService;
   pairingOptions?: PairingServiceOptions;
   commandOptions?: CommandServiceOptions;
@@ -84,6 +91,9 @@ export function createPhoneFinderRuntime(
   const cardRepository =
     overrides?.cardRepository ?? new PrismaPhoneCardRepository();
   const presenceService = overrides?.presenceService ?? new PresenceService();
+  const diagnosticsService =
+    overrides?.diagnosticsService ??
+    new ConnectionDiagnosticsService(overrides?.diagnosticsOptions);
   const fcmService = overrides?.fcmService ?? new FcmService();
   const pairingService = new PairingService(
     cardRepository,
@@ -124,6 +134,7 @@ export function createPhoneFinderRuntime(
         "Este dispositivo foi desvinculado do painel."
       );
       presenceService.clearDevice(previousDeviceId);
+      diagnosticsService.clearDevice(previousDeviceId);
     }
 
     realtimeTransport.broadcastDeviceStatus?.({
@@ -158,6 +169,7 @@ export function createPhoneFinderRuntime(
         "Este dispositivo foi desvinculado porque o card foi excluído do painel."
       );
       presenceService.clearDevice(previousDeviceId);
+      diagnosticsService.clearDevice(previousDeviceId);
     }
 
     realtimeTransport.broadcastDeviceStatus?.({
@@ -176,6 +188,7 @@ export function createPhoneFinderRuntime(
     cardRepository,
     pairingService,
     presenceService,
+    diagnosticsService,
     fcmService,
     commandService,
     setRealtimeTransport,
@@ -194,5 +207,6 @@ export * from "./types";
 export * from "./cardRepository";
 export * from "./pairingService";
 export * from "./presenceService";
+export * from "./diagnosticsService";
 export * from "./fcmService";
 export * from "./commandService";

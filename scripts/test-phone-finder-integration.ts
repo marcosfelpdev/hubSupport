@@ -7,7 +7,11 @@ import { AuthenticatedUser } from "../src/server/auth";
 import { InMemoryPhoneCardRepository } from "../src/server/phoneFinder/cardRepository";
 import { IFcmService } from "../src/server/phoneFinder/fcmService";
 import { createPhoneFinderRuntime } from "../src/server/phoneFinder/index";
-import { attachPhoneFinderSocketServer } from "../src/server/phoneFinder/socketServer";
+import {
+  attachPhoneFinderSocketServer,
+  PHONE_FINDER_PING_INTERVAL_MS,
+  PHONE_FINDER_PING_TIMEOUT_MS,
+} from "../src/server/phoneFinder/socketServer";
 import { createCardsRouter } from "../src/server/routes/cards.routes";
 import {
   AlertLocatePayload,
@@ -20,13 +24,22 @@ import {
   PairingCodeResponse,
   PairingResultPayload,
 } from "../src/server/phoneFinder/types";
+import type { PhoneFinderDiagnosticsSnapshot } from "../src/server/phoneFinder/diagnosticsService";
 
 const VALID_TOKEN = "test-valid-session-token";
+const ADMIN_TOKEN = "test-valid-admin-token";
 const TEST_USER: AuthenticatedUser = {
   id: "user-integration-1",
   name: "Operador Teste",
   email: "operador@hubsupport.local",
   role: "USER",
+  active: true,
+};
+const TEST_ADMIN: AuthenticatedUser = {
+  id: "admin-integration-1",
+  name: "Admin Teste",
+  email: "admin@hubsupport.local",
+  role: "ADMIN",
   active: true,
 };
 
@@ -132,7 +145,9 @@ async function runIntegrationTests() {
   const verifyTestToken = async (
     token: string
   ): Promise<AuthenticatedUser | null> => {
-    return token === VALID_TOKEN ? TEST_USER : null;
+    if (token === VALID_TOKEN) return TEST_USER;
+    if (token === ADMIN_TOKEN) return TEST_ADMIN;
+    return null;
   };
 
   const testAuthMiddleware = async (
@@ -1026,6 +1041,157 @@ async function runIntegrationTests() {
     }
 
     console.log("✔ Cenário 10: Resolução de race condition device:identify / device:battery instantâneo OK");
+
+    // -------------------------------------------------------------------------
+    // Cenário 11: Disconnect fast-path (0 queries), guarda de race condition e GET /api/cards/diagnostics
+    // -------------------------------------------------------------------------
+    // 11a) Disconnect normal após identify deve usar cache em memória (0 chamadas a findByDeviceId)
+    let disconnectDbCalls = 0;
+    const origFindForDisconnect = repo.findByDeviceId.bind(repo);
+    repo.findByDeviceId = async (devId) => {
+      disconnectDbCalls += 1;
+      return origFindForDisconnect(devId);
+    };
+    try {
+      const offline10Promise = waitForEvent<DeviceStatusPayload>(
+        panelSocket,
+        "device:status",
+        3000,
+        (ev) => ev.cardId === card10.id && ev.status === "offline"
+      );
+      device10Socket.disconnect();
+      const offline10Ev = await offline10Promise;
+      assert.equal(offline10Ev.status, "offline");
+      assert.equal(offline10Ev.deviceId, devId10);
+      assert.equal(
+        disconnectDbCalls,
+        0,
+        `disconnect em caminho rápido deve fazer 0 chamadas a findByDeviceId (fez ${disconnectDbCalls})`
+      );
+    } finally {
+      repo.findByDeviceId = origFindForDisconnect;
+    }
+
+    // 11b) Guarda de race condition no fallback de disconnect:
+    // Se o socket antigo desconectar, entrar no await de findByDeviceId e um novo socket reconectar antes do retorno,
+    // o disconnect atrasado NÃO pode sobrescrever o painel com status "offline".
+    const card11 = await repo.create({ name: "Aparelho Race Disconnect" });
+    const devId11 = "device-race-disconnect-11";
+    await repo.pairDevice(card11.id, devId11);
+
+    const sock11Old = track(await connectSocket(`${baseUrl}/device`));
+    const online11OldPromise = waitForEvent<DeviceStatusPayload>(
+      panelSocket,
+      "device:status",
+      3000,
+      (ev) => ev.cardId === card11.id && ev.status === "online"
+    );
+    sock11Old.emit("device:identify", { deviceId: devId11 });
+    await online11OldPromise;
+
+    // Força fallback assíncrono removendo o cache de cardId/hasPushToken sem remover o socket ativo
+    (runtime.presenceService as unknown as {
+      deviceToCardId: Map<string, string>;
+      hasPushTokenMap: Map<string, boolean>;
+    }).deviceToCardId.delete(devId11);
+    (runtime.presenceService as unknown as {
+      hasPushTokenMap: Map<string, boolean>;
+    }).hasPushTokenMap.delete(devId11);
+
+    let disconnectLookupStartedResolve!: () => void;
+    const disconnectLookupStarted = new Promise<void>((r) => {
+      disconnectLookupStartedResolve = r;
+    });
+    let releaseDisconnectLookup!: () => void;
+    let interceptOnce = true;
+    const origFind11 = repo.findByDeviceId.bind(repo);
+    repo.findByDeviceId = async (devId) => {
+      if (devId === devId11 && interceptOnce) {
+        interceptOnce = false;
+        disconnectLookupStartedResolve();
+        await new Promise<void>((r) => {
+          releaseDisconnectLookup = r;
+        });
+      }
+      return origFind11(devId);
+    };
+
+    try {
+      sock11Old.disconnect();
+      await disconnectLookupStarted;
+
+      // Novo socket reconecta enquanto o disconnect do socket antigo ainda aguarda o banco
+      const sock11New = track(await connectSocket(`${baseUrl}/device`));
+      const online11NewPromise = waitForEvent<DeviceStatusPayload>(
+        panelSocket,
+        "device:status",
+        3000,
+        (ev) => ev.cardId === card11.id && ev.status === "online"
+      );
+      sock11New.emit("device:identify", { deviceId: devId11 });
+      await online11NewPromise;
+
+      const noStaleOffline = expectNoEvent<DeviceStatusPayload>(
+        panelSocket,
+        "device:status",
+        250,
+        (ev) => ev.cardId === card11.id && ev.status === "offline"
+      );
+
+      releaseDisconnectLookup();
+      await noStaleOffline;
+      assert.equal(
+        runtime.presenceService.isOnline(devId11),
+        true,
+        "Dispositivo deve continuar online após disconnect atrasado de socket antigo"
+      );
+    } finally {
+      repo.findByDeviceId = origFind11;
+    }
+
+    // 11c) Endpoint GET /api/cards/diagnostics: bloqueia USER (403) e retorna telemetria para ADMIN (200)
+    const diagForbiddenRes = await apiFetch("/api/cards/diagnostics");
+    assert.equal(
+      diagForbiddenRes.status,
+      403,
+      "GET /api/cards/diagnostics deve rejeitar usuário não-ADMIN com 403"
+    );
+
+    const diagAdminRes = await fetch(`${baseUrl}/api/cards/diagnostics`, {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+    });
+    assert.equal(diagAdminRes.status, 200);
+    const diag = (await diagAdminRes.json()) as PhoneFinderDiagnosticsSnapshot;
+    assert.equal(
+      diag.server.socketConfig.pingIntervalMs,
+      PHONE_FINDER_PING_INTERVAL_MS
+    );
+    assert.equal(
+      diag.server.socketConfig.pingTimeoutMs,
+      PHONE_FINDER_PING_TIMEOUT_MS
+    );
+    assert.ok(diag.server.uptimeSeconds >= 0);
+    assert.ok(diag.summary.totalDeviceDisconnects >= 1);
+    assert.ok(
+      diag.summary.supersededDisconnects >= 1,
+      `Deve contabilizar disconnect suprimido por reconexão rápida (atual=${diag.summary.supersededDisconnects})`
+    );
+    assert.ok(
+      Object.keys(diag.disconnectReasons).length >= 1,
+      "Deve registrar os motivos de desconexão do Socket.IO"
+    );
+    assert.ok(
+      diag.flappingDevices.length >= 1,
+      "Deve listar aparelhos com desconexões"
+    );
+    assert.ok(
+      diag.recentEvents.some((ev) => ev.type === "disconnect_superseded"),
+      "recentEvents deve registrar evento disconnect_superseded"
+    );
+
+    console.log(
+      "✔ Cenário 11: Disconnect fast-path (0 queries), guarda contra race condition e GET /api/cards/diagnostics OK"
+    );
 
     console.log("\n✅ Todos os cenários de integração do Phone Finder passaram!");
   } finally {
