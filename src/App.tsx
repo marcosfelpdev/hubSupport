@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -15,14 +15,27 @@ import ClientsPage from "./pages/ClientsPage";
 import ClientProfilePage from "./pages/ClientProfilePage";
 import SettingsPage from "./pages/SettingsPage";
 
+const PublicRecorderPage = lazy(() => import("./pages/PublicRecorderPage"));
+
 export default function App() {
   return (
     <BrowserRouter>
       <ThemeProvider>
         <AuthProvider>
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa] dark:bg-[#090d16]">
+              <div className="spinner" style={{ width: "32px", height: "32px", borderWidth: "3px" }} />
+            </div>
+          }
+        >
         <Routes>
           {/* Rota pública de login */}
           <Route path="/login" element={<LoginPage />} />
+
+          {/* Ferramenta pública/externa de gravação de tela 100% local (sem login e sem upload) */}
+          <Route path="/gravador" element={<PublicRecorderPage />} />
+          <Route path="/recorder" element={<Navigate to="/gravador" replace />} />
 
           {/* Rota raiz redirecionando para o dashboard */}
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -66,6 +79,7 @@ export default function App() {
           {/* Fallback 404 para rotas desconhecidas */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </ThemeProvider>
     </BrowserRouter>
