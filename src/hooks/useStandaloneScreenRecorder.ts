@@ -1,7 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import {
   buildDefaultRecordingFileName,
+  computeAudioRmsLevel,
+  DEFAULT_NOISE_SUPPRESSION_LEVEL,
   finalizeRecordingBlob,
+  getSupportedAudioMimeType,
   getSupportedRecordingMimeType,
   mixAudioTracks,
   normalizeAudioInputDevices,
@@ -12,6 +15,26 @@ import {
 } from "@/lib/screenRecorder";
 
 export type RecorderStatus = "idle" | "recording" | "paused" | "processing";
+export type MicTestStatus = "idle" | "testing";
+
+const MAX_MIC_TEST_MS = 15_000;
+
+async function applyMicNoiseConstraint(
+  stream: MediaStream | null,
+  noiseSuppression: boolean
+): Promise<void> {
+  const track = stream?.getAudioTracks()[0];
+  if (!track?.applyConstraints) return;
+  try {
+    await track.applyConstraints({
+      echoCancellation: true,
+      noiseSuppression,
+      autoGainControl: true,
+    });
+  } catch {
+    // Alguns dispositivos virtuais/navegadores ignoram applyConstraints em tempo real
+  }
+}
 
 export interface RecordedVideoResult {
   url: string;
@@ -33,6 +56,7 @@ export interface StartRecordingOptions {
   includeMic: boolean;
   micDeviceId?: string;
   micNoiseSuppression?: boolean;
+  micNoiseLevel?: number;
   quality: RecordingQuality;
 }
 
@@ -49,14 +73,30 @@ export function useStandaloneScreenRecorder() {
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoResult | null>(null);
   const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
   const [hasMicLabels, setHasMicLabels] = useState(false);
+  const [isMicNoiseSuppressedLive, setIsMicNoiseSuppressedLive] = useState(true);
+  const [micTestStatus, setMicTestStatus] = useState<MicTestStatus>("idle");
+  const [micTestLevel, setMicTestLevel] = useState(0);
+  const [micTestAudioUrl, setMicTestAudioUrl] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const combinedStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const setMicNoiseFilterRef = useRef<((enabled: boolean, level?: number) => void) | null>(null);
+  const liveNoiseLevelRef = useRef<number>(DEFAULT_NOISE_SUPPRESSION_LEVEL);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const micTestStreamRef = useRef<MediaStream | null>(null);
+  const micTestProcessedStreamRef = useRef<MediaStream | null>(null);
+  const micTestAudioCtxRef = useRef<AudioContext | null>(null);
+  const micTestRecorderRef = useRef<MediaRecorder | null>(null);
+  const micTestFilterSetterRef = useRef<((enabled: boolean, level?: number) => void) | null>(null);
+  const micTestChunksRef = useRef<Blob[]>([]);
+  const micTestIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const micTestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const micTestAudioUrlRef = useRef<string | null>(null);
 
   // Controle preciso de tempo ativo (excluindo intervalos pausados para fixWebmDuration)
   const accumulatedActiveMsRef = useRef<number>(0);
@@ -114,6 +154,7 @@ export function useStandaloneScreenRecorder() {
       audioContextRef.current = null;
     }
 
+    setMicNoiseFilterRef.current = null;
     setPreviewStream(null);
   }, [stopTimer]);
 
@@ -123,6 +164,78 @@ export function useStandaloneScreenRecorder() {
       recordedUrlRef.current = null;
     }
   }, []);
+
+  const revokeMicTestUrl = useCallback(() => {
+    if (micTestAudioUrlRef.current) {
+      URL.revokeObjectURL(micTestAudioUrlRef.current);
+      micTestAudioUrlRef.current = null;
+    }
+  }, []);
+
+  const cleanupMicTestCapture = useCallback(() => {
+    if (micTestIntervalRef.current) {
+      clearInterval(micTestIntervalRef.current);
+      micTestIntervalRef.current = null;
+    }
+    if (micTestTimeoutRef.current) {
+      clearTimeout(micTestTimeoutRef.current);
+      micTestTimeoutRef.current = null;
+    }
+
+    stopMediaStream(micTestStreamRef.current);
+    micTestStreamRef.current = null;
+
+    stopMediaStream(micTestProcessedStreamRef.current);
+    micTestProcessedStreamRef.current = null;
+
+    if (micTestAudioCtxRef.current) {
+      try {
+        if (micTestAudioCtxRef.current.state !== "closed") {
+          micTestAudioCtxRef.current.close().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+      micTestAudioCtxRef.current = null;
+    }
+
+    micTestFilterSetterRef.current = null;
+    micTestRecorderRef.current = null;
+    setMicTestLevel(0);
+    setMicTestStatus("idle");
+  }, []);
+
+  const clearMicTestPlayback = useCallback(() => {
+    revokeMicTestUrl();
+    setMicTestAudioUrl(null);
+  }, [revokeMicTestUrl]);
+
+  const stopMicTest = useCallback(
+    (keepPlayback = true) => {
+      const recorder = micTestRecorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        if (!keepPlayback) {
+          recorder.onstop = null;
+          micTestChunksRef.current = [];
+        }
+        try {
+          recorder.stop();
+        } catch {
+          cleanupMicTestCapture();
+        }
+        if (!keepPlayback) {
+          cleanupMicTestCapture();
+        }
+        return;
+      }
+
+      cleanupMicTestCapture();
+      if (!keepPlayback) {
+        clearMicTestPlayback();
+      }
+    },
+    [cleanupMicTestCapture, clearMicTestPlayback]
+  );
 
   const refreshMicDevices = useCallback(async (requestPermission = false) => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
@@ -153,6 +266,132 @@ export function useStandaloneScreenRecorder() {
       console.warn("[StandaloneRecorder] Falha ao listar dispositivos de áudio:", err);
     }
   }, []);
+
+  const startMicTest = useCallback(
+    async ({
+      micDeviceId,
+      micNoiseSuppression = true,
+      micNoiseLevel = DEFAULT_NOISE_SUPPRESSION_LEVEL,
+    }: {
+      micDeviceId?: string;
+      micNoiseSuppression?: boolean;
+      micNoiseLevel?: number;
+    }) => {
+      if (status !== "idle") return;
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        setWarningMessage("Seu navegador não suporta captura de microfone.");
+        return;
+      }
+
+      setErrorMessage(null);
+      setWarningMessage(null);
+      stopMicTest(false);
+      clearMicTestPlayback();
+
+      const effectiveSuppression = micNoiseSuppression && micNoiseLevel > 0;
+
+      try {
+        const rawStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            ...(micDeviceId ? { deviceId: { exact: micDeviceId } } : {}),
+            echoCancellation: true,
+            noiseSuppression: effectiveSuppression,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+        micTestStreamRef.current = rawStream;
+        void refreshMicDevices(false);
+
+        const micTracks = rawStream.getAudioTracks();
+        const {
+          tracks: processedTracks,
+          audioContext,
+          setMicNoiseFilter,
+        } = await mixAudioTracks([], micTracks, {
+          filterMicNoise: effectiveSuppression,
+          micNoiseLevel,
+          allowLiveMicFilterToggle: true,
+        });
+        micTestAudioCtxRef.current = audioContext;
+        micTestFilterSetterRef.current = setMicNoiseFilter ?? null;
+
+        const processedStream = new MediaStream(processedTracks);
+        micTestProcessedStreamRef.current = processedStream;
+
+        if (audioContext) {
+          const analyser = audioContext.createAnalyser();
+          analyser.fftSize = 256;
+          const levelSource = audioContext.createMediaStreamSource(processedStream);
+          levelSource.connect(analyser);
+          const buffer = new Uint8Array(analyser.fftSize);
+          micTestIntervalRef.current = setInterval(() => {
+            analyser.getByteTimeDomainData(buffer);
+            setMicTestLevel(computeAudioRmsLevel(buffer));
+          }, 60);
+        }
+
+        const audioMime = getSupportedAudioMimeType();
+        const recorder = new MediaRecorder(
+          processedStream,
+          audioMime ? { mimeType: audioMime } : {}
+        );
+        micTestRecorderRef.current = recorder;
+        micTestChunksRef.current = [];
+
+        recorder.ondataavailable = (event: BlobEvent) => {
+          if (event.data && event.data.size > 0) {
+            micTestChunksRef.current.push(event.data);
+          }
+        };
+
+        recorder.onstop = () => {
+          const chunks = micTestChunksRef.current;
+          const mime = recorder.mimeType || audioMime || "audio/webm";
+          micTestChunksRef.current = [];
+          cleanupMicTestCapture();
+
+          if (chunks.length > 0) {
+            const blob = new Blob(chunks, { type: mime });
+            if (blob.size > 0) {
+              revokeMicTestUrl();
+              const url = URL.createObjectURL(blob);
+              micTestAudioUrlRef.current = url;
+              setMicTestAudioUrl(url);
+            }
+          }
+        };
+
+        recorder.start(250);
+        setMicTestStatus("testing");
+        micTestTimeoutRef.current = setTimeout(() => {
+          stopMicTest(true);
+        }, MAX_MIC_TEST_MS);
+      } catch {
+        cleanupMicTestCapture();
+        setWarningMessage(
+          "Não foi possível acessar o microfone para teste. Verifique as permissões do navegador."
+        );
+      }
+    },
+    [
+      cleanupMicTestCapture,
+      clearMicTestPlayback,
+      refreshMicDevices,
+      revokeMicTestUrl,
+      status,
+      stopMicTest,
+    ]
+  );
+
+  const setMicTestNoiseSuppression = useCallback(
+    (enabled: boolean, level = DEFAULT_NOISE_SUPPRESSION_LEVEL) => {
+      const effective = enabled && level > 0;
+      micTestFilterSetterRef.current?.(effective, level);
+      void applyMicNoiseConstraint(micTestStreamRef.current, effective);
+    },
+    []
+  );
 
   const discardRecording = useCallback(() => {
     revokeRecordedUrl();
@@ -219,6 +458,7 @@ export function useStandaloneScreenRecorder() {
       includeMic,
       micDeviceId,
       micNoiseSuppression = true,
+      micNoiseLevel = DEFAULT_NOISE_SUPPRESSION_LEVEL,
       quality,
     }: StartRecordingOptions) => {
       setErrorMessage(null);
@@ -234,6 +474,9 @@ export function useStandaloneScreenRecorder() {
       if (status !== "idle") {
         return;
       }
+
+      stopMicTest(false);
+      clearMicTestPlayback();
 
       try {
         const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
@@ -276,6 +519,8 @@ export function useStandaloneScreenRecorder() {
           );
         }
 
+        const effectiveNoiseSuppression = micNoiseSuppression && micNoiseLevel > 0;
+
         let micStream: MediaStream | null = null;
         if (includeMic) {
           try {
@@ -283,7 +528,7 @@ export function useStandaloneScreenRecorder() {
               audio: {
                 ...(micDeviceId ? { deviceId: { exact: micDeviceId } } : {}),
                 echoCancellation: true,
-                noiseSuppression: micNoiseSuppression,
+                noiseSuppression: effectiveNoiseSuppression,
                 autoGainControl: true,
               },
               video: false,
@@ -299,12 +544,19 @@ export function useStandaloneScreenRecorder() {
         }
 
         const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
-        const { tracks: finalAudioTracks, audioContext } = await mixAudioTracks(
-          displayAudioTracks,
-          micAudioTracks,
-          { filterMicNoise: micNoiseSuppression }
-        );
+        const {
+          tracks: finalAudioTracks,
+          audioContext,
+          setMicNoiseFilter,
+        } = await mixAudioTracks(displayAudioTracks, micAudioTracks, {
+          filterMicNoise: effectiveNoiseSuppression,
+          micNoiseLevel,
+          allowLiveMicFilterToggle: true,
+        });
         audioContextRef.current = audioContext;
+        setMicNoiseFilterRef.current = setMicNoiseFilter ?? null;
+        liveNoiseLevelRef.current = micNoiseLevel;
+        setIsMicNoiseSuppressedLive(effectiveNoiseSuppression);
 
         setActiveAudioSources({
           system: displayAudioTracks.length > 0,
@@ -415,14 +667,28 @@ export function useStandaloneScreenRecorder() {
     },
     [
       cleanupCaptureResources,
+      clearMicTestPlayback,
       isSupported,
       refreshMicDevices,
       revokeRecordedUrl,
       startTimer,
       status,
+      stopMicTest,
       stopRecording,
     ]
   );
+
+  const toggleLiveMicNoiseSuppression = useCallback(async (): Promise<boolean | undefined> => {
+    if ((status !== "recording" && status !== "paused") || !activeAudioSources.mic) {
+      return undefined;
+    }
+    const next = !isMicNoiseSuppressedLive;
+    const level = liveNoiseLevelRef.current > 0 ? liveNoiseLevelRef.current : DEFAULT_NOISE_SUPPRESSION_LEVEL;
+    setMicNoiseFilterRef.current?.(next, level);
+    await applyMicNoiseConstraint(micStreamRef.current, next);
+    setIsMicNoiseSuppressedLive(next);
+    return next;
+  }, [activeAudioSources.mic, isMicNoiseSuppressedLive, status]);
 
   // Lista dispositivos de microfone na montagem e acompanha conexões/desconexões
   useEffect(() => {
@@ -466,8 +732,10 @@ export function useStandaloneScreenRecorder() {
       }
       cleanupCaptureResources();
       revokeRecordedUrl();
+      stopMicTest(false);
+      revokeMicTestUrl();
     };
-  }, [cleanupCaptureResources, revokeRecordedUrl]);
+  }, [cleanupCaptureResources, revokeMicTestUrl, revokeRecordedUrl, stopMicTest]);
 
   return {
     status,
@@ -479,6 +747,10 @@ export function useStandaloneScreenRecorder() {
     recordedVideo,
     audioInputDevices,
     hasMicLabels,
+    isMicNoiseSuppressedLive,
+    micTestStatus,
+    micTestLevel,
+    micTestAudioUrl,
     isSupported,
     isSecureContextReady,
     startRecording,
@@ -487,5 +759,10 @@ export function useStandaloneScreenRecorder() {
     stopRecording,
     discardRecording,
     refreshMicDevices,
+    toggleLiveMicNoiseSuppression,
+    startMicTest,
+    stopMicTest,
+    clearMicTestPlayback,
+    setMicTestNoiseSuppression,
   };
 }

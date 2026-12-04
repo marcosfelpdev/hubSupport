@@ -21,11 +21,13 @@ import {
   CheckCircle2,
   RefreshCw,
   AudioLines,
+  X,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useStandaloneScreenRecorder } from "@/hooks/useStandaloneScreenRecorder";
 import {
+  DEFAULT_NOISE_SUPPRESSION_LEVEL,
   formatFileSize,
   formatRecordingTime,
   RECORDING_QUALITY_PRESETS,
@@ -44,6 +46,10 @@ export default function PublicRecorderPage() {
     recordedVideo,
     audioInputDevices,
     hasMicLabels,
+    isMicNoiseSuppressedLive,
+    micTestStatus,
+    micTestLevel,
+    micTestAudioUrl,
     isSupported,
     isSecureContextReady,
     startRecording,
@@ -52,12 +58,18 @@ export default function PublicRecorderPage() {
     stopRecording,
     discardRecording,
     refreshMicDevices,
+    toggleLiveMicNoiseSuppression,
+    startMicTest,
+    stopMicTest,
+    clearMicTestPlayback,
+    setMicTestNoiseSuppression,
   } = useStandaloneScreenRecorder();
 
   const [includeSystemAudio, setIncludeSystemAudio] = useState(true);
   const [includeMic, setIncludeMic] = useState(true);
   const [selectedMicId, setSelectedMicId] = useState("");
   const [micNoiseSuppression, setMicNoiseSuppression] = useState(true);
+  const [micNoiseLevel, setMicNoiseLevel] = useState(DEFAULT_NOISE_SUPPRESSION_LEVEL);
   const [quality, setQuality] = useState<RecordingQuality>("balanced");
   const [customBaseName, setCustomBaseName] = useState("");
 
@@ -66,6 +78,13 @@ export default function PublicRecorderPage() {
       setSelectedMicId("");
     }
   }, [audioInputDevices, selectedMicId]);
+
+  useEffect(() => {
+    if (!includeMic) {
+      stopMicTest(false);
+      clearMicTestPlayback();
+    }
+  }, [clearMicTestPlayback, includeMic, stopMicTest]);
 
   const livePreviewRef = useRef<HTMLVideoElement | null>(null);
 
@@ -286,8 +305,12 @@ export default function PublicRecorderPage() {
                           <select
                             id="select-mic-device"
                             value={selectedMicId}
-                            onChange={(e) => setSelectedMicId(e.target.value)}
-                            className="min-w-0 flex-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                            disabled={micTestStatus === "testing"}
+                            onChange={(e) => {
+                              setSelectedMicId(e.target.value);
+                              clearMicTestPlayback();
+                            }}
+                            className="min-w-0 flex-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500 disabled:opacity-60"
                           >
                             <option value="">Padrão do sistema</option>
                             {audioInputDevices.map((device) => (
@@ -326,7 +349,13 @@ export default function PublicRecorderPage() {
                           id="btn-toggle-noise-suppression"
                           type="button"
                           aria-pressed={micNoiseSuppression}
-                          onClick={() => setMicNoiseSuppression((prev) => !prev)}
+                          onClick={() => {
+                            const next = !micNoiseSuppression;
+                            setMicNoiseSuppression(next);
+                            if (micTestStatus === "testing") {
+                              setMicTestNoiseSuppression(next, micNoiseLevel);
+                            }
+                          }}
                           className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
                             micNoiseSuppression
                               ? "border-emerald-300/80 dark:border-emerald-700/70 bg-white/80 dark:bg-[#0b0f19]/80 text-slate-800 dark:text-slate-100"
@@ -347,6 +376,110 @@ export default function PublicRecorderPage() {
                             {micNoiseSuppression ? "Ativo" : "Desligado"}
                           </span>
                         </button>
+
+                        {/* Barra de nível de supressão */}
+                        <div
+                          className={`rounded-lg border border-emerald-200/70 dark:border-emerald-800/50 bg-white/60 dark:bg-[#0b0f19]/60 px-2.5 py-2 space-y-1 transition-opacity ${
+                            micNoiseSuppression ? "opacity-100" : "opacity-50"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <label
+                              htmlFor="slider-noise-suppression"
+                              className="font-medium text-slate-600 dark:text-slate-300"
+                            >
+                              Intensidade da supressão
+                            </label>
+                            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                              {micNoiseSuppression ? `${micNoiseLevel}%` : "Desligado"}
+                            </span>
+                          </div>
+                          <input
+                            id="slider-noise-suppression"
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            disabled={!micNoiseSuppression}
+                            value={micNoiseLevel}
+                            onChange={(e) => {
+                              const nextLevel = Number(e.target.value);
+                              setMicNoiseLevel(nextLevel);
+                              if (micTestStatus === "testing") {
+                                setMicTestNoiseSuppression(micNoiseSuppression, nextLevel);
+                              }
+                            }}
+                            className="w-full h-1.5 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                          />
+                          <div className="flex justify-between text-[10px] text-slate-400 dark:text-slate-500">
+                            <span>Leve</span>
+                            <span>Balanceado</span>
+                            <span>Forte</span>
+                          </div>
+                        </div>
+
+                        {/* Teste de áudio do microfone antes de iniciar */}
+                        <div className="space-y-2">
+                          {micTestStatus === "idle" ? (
+                            <button
+                              id="btn-test-mic"
+                              type="button"
+                              onClick={() =>
+                                void startMicTest({
+                                  micDeviceId: selectedMicId || undefined,
+                                  micNoiseSuppression,
+                                  micNoiseLevel,
+                                })
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-300 dark:border-emerald-700/70 bg-white dark:bg-[#0b0f19] text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors cursor-pointer"
+                            >
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>Testar áudio do microfone</span>
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-2 rounded-lg border border-emerald-300 dark:border-emerald-700/70 bg-white dark:bg-[#0b0f19] px-2.5 py-1.5">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                              <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  id="mic-test-level-bar"
+                                  className="h-full bg-emerald-500 transition-[width] duration-75"
+                                  style={{ width: `${micTestLevel}%` }}
+                                />
+                              </div>
+                              <button
+                                id="btn-stop-mic-test"
+                                type="button"
+                                onClick={() => stopMicTest(true)}
+                                className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+                              >
+                                <Square className="w-2.5 h-2.5 fill-current" />
+                                <span>Parar e ouvir</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {micTestStatus === "idle" && micTestAudioUrl && (
+                            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] p-1.5">
+                              <audio
+                                id="mic-test-playback"
+                                src={micTestAudioUrl}
+                                controls
+                                autoPlay
+                                className="w-full h-8"
+                              />
+                              <button
+                                id="btn-clear-mic-test"
+                                type="button"
+                                onClick={clearMicTestPlayback}
+                                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                                title="Fechar teste de áudio"
+                                aria-label="Fechar teste de áudio"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -400,6 +533,7 @@ export default function PublicRecorderPage() {
                       includeMic,
                       micDeviceId: selectedMicId || undefined,
                       micNoiseSuppression,
+                      micNoiseLevel,
                       quality,
                     })
                   }
@@ -473,6 +607,31 @@ export default function PublicRecorderPage() {
                     )}
                     Mic: {activeAudioSources.mic ? "Ativo" : "Sem áudio"}
                   </span>
+
+                  {activeAudioSources.mic && (
+                    <button
+                      id="btn-live-toggle-noise-suppression"
+                      type="button"
+                      disabled={status === "processing"}
+                      aria-pressed={isMicNoiseSuppressedLive}
+                      onClick={() => {
+                        void toggleLiveMicNoiseSuppression().then((next) => {
+                          if (typeof next === "boolean") {
+                            setMicNoiseSuppression(next);
+                          }
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-60 ${
+                        isMicNoiseSuppressedLive
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/20"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                      }`}
+                      title="Ligar ou desligar o supressor de ruído durante a gravação"
+                    >
+                      <AudioLines className="w-3.5 h-3.5" />
+                      <span>Supressor: {isMicNoiseSuppressedLive ? "Ativo" : "Desligado"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -626,6 +785,7 @@ export default function PublicRecorderPage() {
                         includeMic,
                         micDeviceId: selectedMicId || undefined,
                         micNoiseSuppression,
+                        micNoiseLevel,
                         quality,
                       });
                     }}
