@@ -53,52 +53,78 @@ export function getSupportedRecordingMimeType(): SupportedMimeType {
   return { mimeType: "", extension: "webm" };
 }
 
+export interface MixAudioOptions {
+  /** Aplica filtro passa-alta (85 Hz) no microfone para atenuar ruído grave constante. */
+  filterMicNoise?: boolean;
+}
+
 /**
- * Mixa trilhas de áudio do sistema e do microfone em uma única faixa usando Web Audio API.
+ * Mixa trilhas de áudio do sistema e do microfone usando Web Audio API,
+ * aplicando filtragem passa-alta opcional no microfone.
  */
 export async function mixAudioTracks(
   displayAudioTracks: MediaStreamTrack[],
-  micAudioTracks: MediaStreamTrack[]
+  micAudioTracks: MediaStreamTrack[],
+  options: MixAudioOptions = {}
 ): Promise<{ tracks: MediaStreamTrack[]; audioContext: AudioContext | null }> {
-  if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
-    try {
-      const AudioContextClass =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioCtx = new AudioContextClass();
+  const { filterMicNoise = false } = options;
+  const hasDisplay = displayAudioTracks.length > 0;
+  const hasMic = micAudioTracks.length > 0;
 
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume();
-      }
+  if (!hasDisplay && !hasMic) {
+    return { tracks: [], audioContext: null };
+  }
 
-      const destination = audioCtx.createMediaStreamDestination();
+  if (!(hasDisplay && hasMic) && !(hasMic && filterMicNoise)) {
+    return {
+      tracks: [hasDisplay ? displayAudioTracks[0] : micAudioTracks[0]],
+      audioContext: null,
+    };
+  }
 
+  try {
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const audioCtx = new AudioContextClass();
+
+    if (audioCtx.state === "suspended") {
+      await audioCtx.resume();
+    }
+
+    const destination = audioCtx.createMediaStreamDestination();
+
+    if (hasDisplay) {
       const displaySource = audioCtx.createMediaStreamSource(
         new MediaStream([displayAudioTracks[0]])
       );
       displaySource.connect(destination);
+    }
 
+    if (hasMic) {
       const micSource = audioCtx.createMediaStreamSource(
         new MediaStream([micAudioTracks[0]])
       );
-      micSource.connect(destination);
-
-      return { tracks: destination.stream.getAudioTracks(), audioContext: audioCtx };
-    } catch (err) {
-      console.warn("[ScreenRecorder] Erro ao mixar áudios via AudioContext, usando fallback:", err);
-      return { tracks: [displayAudioTracks[0]], audioContext: null };
+      if (filterMicNoise) {
+        const highpass = audioCtx.createBiquadFilter();
+        highpass.type = "highpass";
+        highpass.frequency.value = 85;
+        highpass.Q.value = 0.707;
+        micSource.connect(highpass);
+        highpass.connect(destination);
+      } else {
+        micSource.connect(destination);
+      }
     }
-  }
 
-  if (displayAudioTracks.length > 0) {
-    return { tracks: [displayAudioTracks[0]], audioContext: null };
+    return { tracks: destination.stream.getAudioTracks(), audioContext: audioCtx };
+  } catch (err) {
+    console.warn("[ScreenRecorder] Erro ao processar áudios via AudioContext, usando fallback:", err);
+    return {
+      tracks: [hasDisplay ? displayAudioTracks[0] : micAudioTracks[0]],
+      audioContext: null,
+    };
   }
-
-  if (micAudioTracks.length > 0) {
-    return { tracks: [micAudioTracks[0]], audioContext: null };
-  }
-
-  return { tracks: [], audioContext: null };
 }
 
 /**
