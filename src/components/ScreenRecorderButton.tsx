@@ -15,7 +15,12 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useScreenRecording } from "@/contexts/ScreenRecordingContext";
-import fixWebmDuration from "fix-webm-duration";
+import {
+  finalizeRecordingBlob,
+  getSupportedRecordingMimeType,
+  mixAudioTracks,
+  stopMediaStream,
+} from "@/lib/screenRecorder";
 
 interface ScreenRecorderButtonProps {
   onRecordingComplete: (file: File) => void;
@@ -45,27 +50,7 @@ export default function ScreenRecorderButton({
   const recordingStartTimeRef = useRef<number>(0);
 
   // Determina o formato de gravação suportado pelo navegador
-  const getSupportedMimeType = useCallback(() => {
-    if (typeof window === "undefined" || !window.MediaRecorder) {
-      return { mimeType: "video/webm", extension: "webm" };
-    }
-
-    const types = [
-      { mimeType: "video/webm;codecs=vp9,opus", extension: "webm" },
-      { mimeType: "video/webm;codecs=vp8,opus", extension: "webm" },
-      { mimeType: "video/webm", extension: "webm" },
-      { mimeType: "video/mp4;codecs=avc1,mp4a.40.2", extension: "mp4" },
-      { mimeType: "video/mp4", extension: "mp4" },
-    ];
-
-    for (const t of types) {
-      if (MediaRecorder.isTypeSupported(t.mimeType)) {
-        return t;
-      }
-    }
-
-    return { mimeType: "", extension: "webm" };
-  }, []);
+  const getSupportedMimeType = useCallback(() => getSupportedRecordingMimeType(), []);
 
   const cleanupStream = useCallback(() => {
     if (timerRef.current) {
@@ -73,38 +58,14 @@ export default function ScreenRecorderButton({
       timerRef.current = null;
     }
 
-    if (displayStreamRef.current) {
-      displayStreamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      });
-      displayStreamRef.current = null;
-    }
+    stopMediaStream(displayStreamRef.current);
+    displayStreamRef.current = null;
 
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      });
-      micStreamRef.current = null;
-    }
+    stopMediaStream(micStreamRef.current);
+    micStreamRef.current = null;
 
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      });
-      streamRef.current = null;
-    }
+    stopMediaStream(streamRef.current);
+    streamRef.current = null;
 
     if (audioContextRef.current) {
       try {
@@ -229,41 +190,11 @@ export default function ScreenRecorderButton({
 
       // 3. Mixagem do áudio do sistema com o microfone do suporte usando AudioContext
       const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
-      let finalAudioTracks: MediaStreamTrack[] = [];
-
-      if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
-        try {
-          const AudioContextClass =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          const audioCtx = new AudioContextClass();
-          audioContextRef.current = audioCtx;
-
-          if (audioCtx.state === "suspended") {
-            await audioCtx.resume();
-          }
-
-          const destination = audioCtx.createMediaStreamDestination();
-
-          const displaySource = audioCtx.createMediaStreamSource(
-            new MediaStream([displayAudioTracks[0]])
-          );
-          displaySource.connect(destination);
-
-          const micSource = audioCtx.createMediaStreamSource(
-            new MediaStream([micAudioTracks[0]])
-          );
-          micSource.connect(destination);
-
-          finalAudioTracks = destination.stream.getAudioTracks();
-        } catch (mixErr) {
-          console.warn("Erro ao mixar áudios via AudioContext, priorizando áudio do sistema:", mixErr);
-          finalAudioTracks = [displayAudioTracks[0]];
-        }
-      } else {
-        // Sem microfone, utiliza o áudio do sistema garantido pela trava
-        finalAudioTracks = [displayAudioTracks[0]];
-      }
+      const { tracks: finalAudioTracks, audioContext } = await mixAudioTracks(
+        displayAudioTracks,
+        micAudioTracks
+      );
+      audioContextRef.current = audioContext;
 
       // 4. Cria o stream final unindo a captura de tela e a faixa de áudio garantida
       const combinedStream = new MediaStream([
@@ -297,22 +228,17 @@ export default function ScreenRecorderButton({
         }
 
         const actualMime = recorder.mimeType || mimeType || "video/webm";
-        const videoBlob = new Blob(chunksRef.current, { type: actualMime });
+        const durationMs = Math.max(1000, Date.now() - (recordingStartTimeRef.current || Date.now()));
+        const finalBlob = await finalizeRecordingBlob(
+          chunksRef.current,
+          actualMime,
+          extension,
+          durationMs
+        );
 
-        if (videoBlob.size === 0) {
+        if (finalBlob.size === 0) {
           setErrorMessage("O vídeo gravado está vazio.");
           return;
-        }
-
-        const durationMs = Math.max(1000, Date.now() - (recordingStartTimeRef.current || Date.now()));
-        let finalBlob: Blob = videoBlob;
-
-        if (extension === "webm") {
-          try {
-            finalBlob = await fixWebmDuration(videoBlob, durationMs, { logger: false });
-          } catch (err) {
-            console.warn("[ScreenRecorder] Falha ao injetar duração no WebM, usando blob original:", err);
-          }
         }
 
         const fileName = `gravacao-${new Date().toISOString().slice(0, 10)}-${Date.now()}.${extension}`;
