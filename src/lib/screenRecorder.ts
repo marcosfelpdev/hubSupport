@@ -53,21 +53,89 @@ export function getSupportedRecordingMimeType(): SupportedMimeType {
   return { mimeType: "", extension: "webm" };
 }
 
+export const DEFAULT_NOISE_SUPPRESSION_LEVEL = 60;
+
+export interface NoiseFilterParams {
+  level: number;
+  highpassHz: number;
+  highshelfDb: number;
+}
+
+/**
+ * Converte o nível percentual (0–100) em parâmetros balanceados de filtragem de voz.
+ */
+export function computeNoiseFilterParams(level: number): NoiseFilterParams {
+  const safeLevel = Number.isFinite(level)
+    ? Math.max(0, Math.min(100, Math.round(level)))
+    : DEFAULT_NOISE_SUPPRESSION_LEVEL;
+  const ratio = safeLevel / 100;
+  return {
+    level: safeLevel,
+    highpassHz: Math.round(60 + ratio * 95),
+    highshelfDb: Number((-ratio * 10).toFixed(1)),
+  };
+}
+
 export interface MixAudioOptions {
-  /** Aplica filtro passa-alta (85 Hz) no microfone para atenuar ruído grave constante. */
+  /** Aplica filtragem de ruído no microfone conforme `micNoiseLevel`. */
   filterMicNoise?: boolean;
+  /** Nível de supressão de ruído (0 a 100). Padrão: 60. */
+  micNoiseLevel?: number;
+  /** Mantém o grafo Web Audio ativo para permitir ligar/desligar o filtro durante a gravação. */
+  allowLiveMicFilterToggle?: boolean;
+}
+
+export interface MixAudioResult {
+  tracks: MediaStreamTrack[];
+  audioContext: AudioContext | null;
+  setMicNoiseFilter?: (enabled: boolean, level?: number) => void;
+}
+
+/**
+ * Detecta o formato de áudio puro mais compatível para testes rápidos no MediaRecorder.
+ */
+export function getSupportedAudioMimeType(): string {
+  if (typeof window === "undefined" || !window.MediaRecorder) {
+    return "";
+  }
+
+  for (const mimeType of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]) {
+    if (MediaRecorder.isTypeSupported(mimeType)) {
+      return mimeType;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * Calcula nível RMS normalizado (0–100) a partir de amostras `getByteTimeDomainData`.
+ */
+export function computeAudioRmsLevel(samples: Uint8Array): number {
+  if (samples.length === 0) return 0;
+  let sumSquares = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const centered = (samples[i] - 128) / 128;
+    sumSquares += centered * centered;
+  }
+  const rms = Math.sqrt(sumSquares / samples.length);
+  return Math.min(100, Math.round(rms * 320));
 }
 
 /**
  * Mixa trilhas de áudio do sistema e do microfone usando Web Audio API,
- * aplicando filtragem passa-alta opcional no microfone.
+ * aplicando filtragem passa-alta opcional no microfone (com alternância ao vivo).
  */
 export async function mixAudioTracks(
   displayAudioTracks: MediaStreamTrack[],
   micAudioTracks: MediaStreamTrack[],
   options: MixAudioOptions = {}
-): Promise<{ tracks: MediaStreamTrack[]; audioContext: AudioContext | null }> {
-  const { filterMicNoise = false } = options;
+): Promise<MixAudioResult> {
+  const {
+    filterMicNoise = false,
+    micNoiseLevel = DEFAULT_NOISE_SUPPRESSION_LEVEL,
+    allowLiveMicFilterToggle = false,
+  } = options;
   const hasDisplay = displayAudioTracks.length > 0;
   const hasMic = micAudioTracks.length > 0;
 
@@ -75,7 +143,11 @@ export async function mixAudioTracks(
     return { tracks: [], audioContext: null };
   }
 
-  if (!(hasDisplay && hasMic) && !(hasMic && filterMicNoise)) {
+  const needsAudioContext =
+    (hasDisplay && hasMic) ||
+    (hasMic && ((filterMicNoise && micNoiseLevel > 0) || allowLiveMicFilterToggle));
+
+  if (!needsAudioContext) {
     return {
       tracks: [hasDisplay ? displayAudioTracks[0] : micAudioTracks[0]],
       audioContext: null,
@@ -101,23 +173,62 @@ export async function mixAudioTracks(
       displaySource.connect(destination);
     }
 
+    let setMicNoiseFilter: ((enabled: boolean, level?: number) => void) | undefined;
     if (hasMic) {
       const micSource = audioCtx.createMediaStreamSource(
         new MediaStream([micAudioTracks[0]])
       );
-      if (filterMicNoise) {
-        const highpass = audioCtx.createBiquadFilter();
-        highpass.type = "highpass";
-        highpass.frequency.value = 85;
-        highpass.Q.value = 0.707;
-        micSource.connect(highpass);
-        highpass.connect(destination);
-      } else {
-        micSource.connect(destination);
-      }
+      const highpass = audioCtx.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.Q.value = 0.707;
+
+      const highshelf = audioCtx.createBiquadFilter();
+      highshelf.type = "highshelf";
+      highshelf.frequency.value = 4800;
+
+      let currentLevel = micNoiseLevel;
+      let isConnectedFiltered = false;
+      let isInitialized = false;
+
+      const applyMicFilter = (enable: boolean, level = currentLevel) => {
+        const params = computeNoiseFilterParams(level);
+        currentLevel = params.level;
+        const shouldFilter = enable && params.level > 0;
+
+        const now = audioCtx.currentTime;
+        if (typeof highpass.frequency.setTargetAtTime === "function") {
+          highpass.frequency.setTargetAtTime(params.highpassHz, now, 0.02);
+          highshelf.gain.setTargetAtTime(params.highshelfDb, now, 0.02);
+        } else {
+          highpass.frequency.value = params.highpassHz;
+          highshelf.gain.value = params.highshelfDb;
+        }
+
+        if (!isInitialized || shouldFilter !== isConnectedFiltered) {
+          micSource.disconnect();
+          highpass.disconnect();
+          highshelf.disconnect();
+          if (shouldFilter) {
+            micSource.connect(highpass);
+            highpass.connect(highshelf);
+            highshelf.connect(destination);
+          } else {
+            micSource.connect(destination);
+          }
+          isConnectedFiltered = shouldFilter;
+          isInitialized = true;
+        }
+      };
+
+      applyMicFilter(filterMicNoise, micNoiseLevel);
+      setMicNoiseFilter = applyMicFilter;
     }
 
-    return { tracks: destination.stream.getAudioTracks(), audioContext: audioCtx };
+    return {
+      tracks: destination.stream.getAudioTracks(),
+      audioContext: audioCtx,
+      setMicNoiseFilter,
+    };
   } catch (err) {
     console.warn("[ScreenRecorder] Erro ao processar áudios via AudioContext, usando fallback:", err);
     return {
