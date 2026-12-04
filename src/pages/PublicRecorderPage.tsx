@@ -20,6 +20,7 @@ import {
   Loader2,
   CheckCircle2,
   RefreshCw,
+  AudioLines,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -56,6 +57,7 @@ export default function PublicRecorderPage() {
   const [includeSystemAudio, setIncludeSystemAudio] = useState(true);
   const [includeMic, setIncludeMic] = useState(true);
   const [selectedMicId, setSelectedMicId] = useState("");
+  const [micNoiseSuppression, setMicNoiseSuppression] = useState(true);
   const [quality, setQuality] = useState<RecordingQuality>("balanced");
   const [customBaseName, setCustomBaseName] = useState("");
 
@@ -276,47 +278,75 @@ export default function PublicRecorderPage() {
                     </button>
 
                     {includeMic && (
-                      <div className="flex items-center gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-800/50">
-                        <label htmlFor="select-mic-device" className="sr-only">
-                          Dispositivo de microfone
-                        </label>
-                        <select
-                          id="select-mic-device"
-                          value={selectedMicId}
-                          onChange={(e) => setSelectedMicId(e.target.value)}
-                          className="min-w-0 flex-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
-                        >
-                          <option value="">Padrão do sistema</option>
-                          {audioInputDevices.map((device) => (
-                            <option key={device.deviceId} value={device.deviceId}>
-                              {device.label}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="space-y-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-800/50">
+                        <div className="flex items-center gap-2">
+                          <label htmlFor="select-mic-device" className="sr-only">
+                            Dispositivo de microfone
+                          </label>
+                          <select
+                            id="select-mic-device"
+                            value={selectedMicId}
+                            onChange={(e) => setSelectedMicId(e.target.value)}
+                            className="min-w-0 flex-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                          >
+                            <option value="">Padrão do sistema</option>
+                            {audioInputDevices.map((device) => (
+                              <option key={device.deviceId} value={device.deviceId}>
+                                {device.label}
+                              </option>
+                            ))}
+                          </select>
 
-                        {!hasMicLabels ? (
-                          <button
-                            id="btn-identify-mics"
-                            type="button"
-                            onClick={() => void refreshMicDevices(true)}
-                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
-                            title="Permitir acesso ao microfone para listar os dispositivos pelo nome"
+                          {!hasMicLabels ? (
+                            <button
+                              id="btn-identify-mics"
+                              type="button"
+                              onClick={() => void refreshMicDevices(true)}
+                              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
+                              title="Permitir acesso ao microfone para listar os dispositivos pelo nome"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>Identificar</span>
+                            </button>
+                          ) : (
+                            <button
+                              id="btn-refresh-mics"
+                              type="button"
+                              onClick={() => void refreshMicDevices(false)}
+                              className="shrink-0 p-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] text-slate-600 dark:text-slate-300 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors cursor-pointer"
+                              title="Atualizar lista de microfones"
+                              aria-label="Atualizar lista de microfones"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          id="btn-toggle-noise-suppression"
+                          type="button"
+                          aria-pressed={micNoiseSuppression}
+                          onClick={() => setMicNoiseSuppression((prev) => !prev)}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                            micNoiseSuppression
+                              ? "border-emerald-300/80 dark:border-emerald-700/70 bg-white/80 dark:bg-[#0b0f19]/80 text-slate-800 dark:text-slate-100"
+                              : "border-slate-200 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                            <AudioLines className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>Supressor de ruído</span>
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                              micNoiseSuppression
+                                ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
+                                : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                            }`}
                           >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>Identificar</span>
-                          </button>
-                        ) : (
-                          <button
-                            id="btn-refresh-mics"
-                            type="button"
-                            onClick={() => void refreshMicDevices(false)}
-                            className="shrink-0 p-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-[#0b0f19] text-slate-600 dark:text-slate-300 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors cursor-pointer"
-                            title="Atualizar lista de microfones"
-                            aria-label="Atualizar lista de microfones"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                            {micNoiseSuppression ? "Ativo" : "Desligado"}
+                          </span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -369,6 +399,7 @@ export default function PublicRecorderPage() {
                       includeSystemAudio,
                       includeMic,
                       micDeviceId: selectedMicId || undefined,
+                      micNoiseSuppression,
                       quality,
                     })
                   }
@@ -594,6 +625,7 @@ export default function PublicRecorderPage() {
                         includeSystemAudio,
                         includeMic,
                         micDeviceId: selectedMicId || undefined,
+                        micNoiseSuppression,
                         quality,
                       });
                     }}

@@ -32,6 +32,7 @@ export interface StartRecordingOptions {
   includeSystemAudio: boolean;
   includeMic: boolean;
   micDeviceId?: string;
+  micNoiseSuppression?: boolean;
   quality: RecordingQuality;
 }
 
@@ -213,7 +214,13 @@ export function useStandaloneScreenRecorder() {
   }, [startTimer]);
 
   const startRecording = useCallback(
-    async ({ includeSystemAudio, includeMic, micDeviceId, quality }: StartRecordingOptions) => {
+    async ({
+      includeSystemAudio,
+      includeMic,
+      micDeviceId,
+      micNoiseSuppression = true,
+      quality,
+    }: StartRecordingOptions) => {
       setErrorMessage(null);
       setWarningMessage(null);
 
@@ -276,7 +283,7 @@ export function useStandaloneScreenRecorder() {
               audio: {
                 ...(micDeviceId ? { deviceId: { exact: micDeviceId } } : {}),
                 echoCancellation: true,
-                noiseSuppression: true,
+                noiseSuppression: micNoiseSuppression,
                 autoGainControl: true,
               },
               video: false,
@@ -294,7 +301,8 @@ export function useStandaloneScreenRecorder() {
         const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
         const { tracks: finalAudioTracks, audioContext } = await mixAudioTracks(
           displayAudioTracks,
-          micAudioTracks
+          micAudioTracks,
+          { filterMicNoise: micNoiseSuppression }
         );
         audioContextRef.current = audioContext;
 
