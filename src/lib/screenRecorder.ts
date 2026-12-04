@@ -178,3 +178,39 @@ export function buildDefaultRecordingFileName(extension: "webm" | "mp4", date = 
   )}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
   return `gravacao-tela-${stamp}.${extension}`;
 }
+
+export interface AudioInputDevice {
+  deviceId: string;
+  label: string;
+}
+
+/**
+ * Normaliza dispositivos `audioinput` retornados por `enumerateDevices()`,
+ * deduplicando IDs e indicando se o navegador já liberou os nomes reais.
+ */
+export function normalizeAudioInputDevices(
+  devices: ReadonlyArray<Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">>
+): { devices: AudioInputDevice[]; hasLabels: boolean } {
+  const seen = new Set<string>();
+  const normalized: AudioInputDevice[] = [];
+  let hasLabels = false;
+
+  for (const device of devices) {
+    if (device.kind !== "audioinput") continue;
+    const label = device.label.trim();
+    if (label) hasLabels = true;
+
+    const deviceId = device.deviceId.trim();
+    if (!deviceId || seen.has(deviceId)) continue;
+    seen.add(deviceId);
+
+    const fallbackLabel =
+      deviceId === "default"
+        ? "Microfone padrão do sistema"
+        : `Microfone ${normalized.length + 1}`;
+    normalized.push({ deviceId, label: label || fallbackLabel });
+  }
+
+  return { devices: normalized, hasLabels };
+}
+

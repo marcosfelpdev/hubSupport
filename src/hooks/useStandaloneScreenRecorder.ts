@@ -4,8 +4,10 @@ import {
   finalizeRecordingBlob,
   getSupportedRecordingMimeType,
   mixAudioTracks,
+  normalizeAudioInputDevices,
   RECORDING_QUALITY_PRESETS,
   stopMediaStream,
+  type AudioInputDevice,
   type RecordingQuality,
 } from "@/lib/screenRecorder";
 
@@ -29,6 +31,7 @@ export interface ActiveAudioSources {
 export interface StartRecordingOptions {
   includeSystemAudio: boolean;
   includeMic: boolean;
+  micDeviceId?: string;
   quality: RecordingQuality;
 }
 
@@ -43,6 +46,8 @@ export function useStandaloneScreenRecorder() {
   });
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoResult | null>(null);
+  const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
+  const [hasMicLabels, setHasMicLabels] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
@@ -118,6 +123,36 @@ export function useStandaloneScreenRecorder() {
     }
   }, []);
 
+  const refreshMicDevices = useCallback(async (requestPermission = false) => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+      return;
+    }
+
+    if (requestPermission) {
+      try {
+        const probeStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
+        });
+        stopMediaStream(probeStream);
+      } catch {
+        setWarningMessage(
+          "Permissão de microfone negada ou indisponível para listar os dispositivos do computador."
+        );
+        return;
+      }
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const { devices: normalized, hasLabels } = normalizeAudioInputDevices(devices);
+      setAudioInputDevices(normalized);
+      setHasMicLabels(hasLabels);
+    } catch (err) {
+      console.warn("[StandaloneRecorder] Falha ao listar dispositivos de áudio:", err);
+    }
+  }, []);
+
   const discardRecording = useCallback(() => {
     revokeRecordedUrl();
     setRecordedVideo(null);
@@ -178,7 +213,7 @@ export function useStandaloneScreenRecorder() {
   }, [startTimer]);
 
   const startRecording = useCallback(
-    async ({ includeSystemAudio, includeMic, quality }: StartRecordingOptions) => {
+    async ({ includeSystemAudio, includeMic, micDeviceId, quality }: StartRecordingOptions) => {
       setErrorMessage(null);
       setWarningMessage(null);
 
@@ -239,6 +274,7 @@ export function useStandaloneScreenRecorder() {
           try {
             micStream = await navigator.mediaDevices.getUserMedia({
               audio: {
+                ...(micDeviceId ? { deviceId: { exact: micDeviceId } } : {}),
                 echoCancellation: true,
                 noiseSuppression: true,
                 autoGainControl: true,
@@ -246,10 +282,12 @@ export function useStandaloneScreenRecorder() {
               video: false,
             });
             micStreamRef.current = micStream;
+            void refreshMicDevices(false);
           } catch {
             warnings.push(
               "Microfone indisponível ou sem permissão; a gravação continuou sem o áudio do microfone."
             );
+            void refreshMicDevices(false);
           }
         }
 
@@ -370,12 +408,26 @@ export function useStandaloneScreenRecorder() {
     [
       cleanupCaptureResources,
       isSupported,
+      refreshMicDevices,
       revokeRecordedUrl,
       startTimer,
       status,
       stopRecording,
     ]
   );
+
+  // Lista dispositivos de microfone na montagem e acompanha conexões/desconexões
+  useEffect(() => {
+    void refreshMicDevices(false);
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    if (!mediaDevices?.addEventListener) return;
+
+    const handleDeviceChange = () => {
+      void refreshMicDevices(false);
+    };
+    mediaDevices.addEventListener("devicechange", handleDeviceChange);
+    return () => mediaDevices.removeEventListener("devicechange", handleDeviceChange);
+  }, [refreshMicDevices]);
 
   // Evita fechar/recarregar a aba acidentalmente enquanto grava
   useEffect(() => {
@@ -417,6 +469,8 @@ export function useStandaloneScreenRecorder() {
     activeAudioSources,
     previewStream,
     recordedVideo,
+    audioInputDevices,
+    hasMicLabels,
     isSupported,
     isSecureContextReady,
     startRecording,
@@ -424,5 +478,6 @@ export function useStandaloneScreenRecorder() {
     resumeRecording,
     stopRecording,
     discardRecording,
+    refreshMicDevices,
   };
 }
