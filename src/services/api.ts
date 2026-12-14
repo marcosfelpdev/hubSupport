@@ -47,6 +47,7 @@ export interface UserProfile {
 export interface ManagedClientSummary {
   id: string;
   name: string;
+  avatarUrl?: string | null;
   createdAt: string;
   _count: {
     workLogs: number;
@@ -344,6 +345,9 @@ export interface EmployeeItem {
 export interface ClientItem {
   id: string;
   name: string;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  location?: string | null;
   createdAt: string;
   updatedAt?: string;
   managerId?: string | null;
@@ -986,10 +990,13 @@ export const api = {
         body: JSON.stringify(data),
       });
     },
-    async update(id: string, data: { name?: string; managerId?: string | null }): Promise<{ success: boolean; client: ClientItem }> {
+    async update(
+      id: string,
+      data: { name?: string; managerId?: string | null; location?: string | null } | FormData
+    ): Promise<{ success: boolean; client: ClientItem }> {
       return request<{ success: boolean; client: ClientItem }>(`/api/clients/${id}`, {
         method: "PUT",
-        body: JSON.stringify(data),
+        body: data instanceof FormData ? data : JSON.stringify(data),
       });
     },
     async delete(id: string): Promise<{ success: boolean; message?: string }> {
