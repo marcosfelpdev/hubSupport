@@ -37,6 +37,114 @@ export interface UserProfile {
   email: string;
   role: string;
   active: boolean;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  location?: string | null;
+  birthDate?: string | null;
+  createdAt?: string;
+}
+
+export interface ManagedClientSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  _count: {
+    workLogs: number;
+    events: number;
+  };
+}
+
+export interface ProfileWorkLogSummary {
+  id: string;
+  title: string;
+  requester: string;
+  clientOrOffice: string;
+  status: string;
+  userId: string;
+  assignedToId?: string | null;
+  clientId?: string | null;
+  createdAt: string;
+  category?: {
+    name: string;
+    color: string;
+  } | null;
+}
+
+export interface ProfileKanbanMoveSummary {
+  id: string;
+  workLogId: string;
+  fromStatus: string;
+  toStatus: string;
+  createdAt: string;
+  workLog: {
+    id: string;
+    title: string;
+    clientOrOffice: string;
+    requester: string;
+  };
+}
+
+export interface ProfileMeetingSummary {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  endTime?: string | null;
+  category: string;
+  completed: boolean;
+  completedAt?: string | null;
+  employeeId?: string | null;
+  createdById?: string | null;
+  client?: {
+    id: string;
+    name: string;
+  } | null;
+}
+
+export interface UserProfilePageData {
+  user: UserProfile;
+  isOwnProfile: boolean;
+  managedClients: ManagedClientSummary[];
+  overview: {
+    totalActions: number;
+    completionScore: number;
+    workLogResolutionRate: number;
+    meetingCompletionRate: number;
+  };
+  workLogs: {
+    stats: {
+      total: number;
+      createdByUser: number;
+      assignedToUser: number;
+      solved: number;
+      realizado: number;
+      inProgress: number;
+      waiting: number;
+      other: number;
+    };
+    recent: ProfileWorkLogSummary[];
+  };
+  kanbanMoves: {
+    stats: {
+      total: number;
+      backlog: number;
+      pendencias: number;
+      emProgresso: number;
+      validacao: number;
+      finalizadas: number;
+    };
+    recent: ProfileKanbanMoveSummary[];
+  };
+  meetings: {
+    stats: {
+      total: number;
+      completed: number;
+      upcoming: number;
+      asResponsible: number;
+      createdBy: number;
+    };
+    recent: ProfileMeetingSummary[];
+  };
 }
 
 export interface TagItem {
@@ -990,6 +1098,22 @@ export const api = {
     },
     async vibrateCard(id: string): Promise<PhoneCommandFeedback> {
       return requestPhoneCommand(id, "vibrate");
+    },
+  },
+
+  // Perfil de Usuário
+  profile: {
+    async getMe(): Promise<UserProfilePageData> {
+      return request<UserProfilePageData>("/api/profile/me");
+    },
+    async getById(id: string): Promise<UserProfilePageData> {
+      return request<UserProfilePageData>(`/api/profile/${id}`);
+    },
+    async updateMe(formData: FormData): Promise<{ success: boolean; user: UserProfile }> {
+      return request<{ success: boolean; user: UserProfile }>("/api/profile/me", {
+        method: "PATCH",
+        body: formData,
+      });
     },
   },
 };
