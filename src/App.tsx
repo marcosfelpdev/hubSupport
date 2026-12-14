@@ -7,6 +7,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 
 import LoginPage from "./pages/LoginPage";
 import DashboardOverviewPage from "./pages/DashboardOverviewPage";
+import CalendarPage from "./pages/CalendarPage";
 import DashboardPage from "./pages/DashboardPage";
 import PhoneFinderPage from "./pages/PhoneFinderPage";
 import TechnicianPage from "./pages/TechnicianPage";
@@ -50,6 +51,9 @@ export default function App() {
           >
             {/* Menu Dashboard Geral */}
             <Route path="/dashboard" element={<DashboardOverviewPage />} />
+
+            {/* Menu Calendário */}
+            <Route path="/dashboard/calendario" element={<CalendarPage />} />
 
             {/* Menu Atendimentos (registro e feed diário) */}
             <Route path="/dashboard/atendimentos" element={<DashboardPage />} />

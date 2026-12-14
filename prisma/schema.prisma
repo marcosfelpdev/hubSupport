@@ -122,6 +122,7 @@ model AgendaEvent {
   id               String    @id @default(cuid())
   date             String    // YYYY-MM-DD
   time             String    // HH:mm
+  endTime          String?   // HH:mm (término da reunião)
   title            String
   category         String    // "Reunião" | "Atendimento" | "Técnico" | "Lembrete"
   completed        Boolean   @default(false)
