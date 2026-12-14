@@ -197,9 +197,9 @@ async function main() {
     const editBtnCountNonAdmin = await page.getByRole("button", { name: /Editar Cliente/i }).count();
     assert.equal(editBtnCountNonAdmin, 0, "Não-ADMIN não pode ver o botão 'Editar Cliente'");
     const personalizeBtnCountNonAdmin = await page
-      .locator('button[title="Personalizar banner e perfil do cliente"]')
+      .locator('button[title="Personalizar banner do cliente"], button[title="Personalizar foto do cliente"]')
       .count();
-    assert.equal(personalizeBtnCountNonAdmin, 0, "Não-ADMIN não pode ver botão de personalizar banner");
+    assert.equal(personalizeBtnCountNonAdmin, 0, "Não-ADMIN não pode ver overlays clicáveis de personalizar banner/foto");
 
     const apiForbiddenStatus = await page.evaluate(async (cid: string) => {
       const token = localStorage.getItem("hubsupport_jwt_token");

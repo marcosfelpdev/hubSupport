@@ -17,8 +17,6 @@ import {
   ChevronDown,
   ChevronUp,
   Pencil,
-  Camera,
-  Image as ImageIcon,
   MessageSquare,
   Kanban,
   Calendar,
@@ -699,25 +697,28 @@ export default function UserProfilePage() {
                 </div>
               )}
 
-              {/* Pill de status + botão rápido de edição do banner */}
-              <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                {user.active && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0b0f19]/85 backdrop-blur-xs text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shadow-xs border border-white/60 dark:border-slate-700/80">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                    <span>Ativo</span>
+              {/* Banner com edição direta no hover */}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  title="Personalizar banner"
+                  aria-label="Personalizar banner"
+                  className="group absolute inset-0 w-full h-full bg-black/0 hover:bg-black/40 transition-colors flex items-center justify-center cursor-pointer"
+                >
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-sm">
+                    <Pencil className="w-4 h-4" />
                   </span>
-                )}
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={openEditModal}
-                    title="Alterar banner e dados do perfil"
-                    className="w-7 h-7 rounded-lg bg-black/45 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+                </button>
+              )}
+
+              {/* Pill de status */}
+              {user.active && (
+                <span className="pointer-events-none absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0b0f19]/85 backdrop-blur-xs text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shadow-xs border border-white/60 dark:border-slate-700/80">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                  <span>Ativo</span>
+                </span>
+              )}
             </div>
           </div>
 
@@ -725,33 +726,49 @@ export default function UserProfilePage() {
           <div className="px-5 pb-5">
             {/* Avatar sobreposto ao banner */}
             <div className="relative -mt-10 mb-3.5 inline-block">
-              <div
-                className={`w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-xl font-bold text-white ${
-                  user.avatarUrl
-                    ? "bg-slate-200 dark:bg-slate-800"
-                    : `bg-gradient-to-br ${roleMeta.avatarGradient}`
-                }`}
-              >
-                {user.avatarUrl ? (
-                  <img
-                    src={resolveApiUrl(user.avatarUrl)}
-                    alt={user.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  getInitials(user.name)
-                )}
-              </div>
-
-              {canEdit && (
+              {canEdit ? (
                 <button
                   type="button"
                   onClick={openEditModal}
-                  title="Alterar foto de perfil"
-                  className="absolute -bottom-1 -right-1 w-7 h-7 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-brand-highlight-text dark:hover:text-white flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                  title="Personalizar foto de perfil"
+                  aria-label="Personalizar foto de perfil"
+                  className={`group relative w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-xl font-bold text-white cursor-pointer ${
+                    user.avatarUrl
+                      ? "bg-slate-200 dark:bg-slate-800"
+                      : `bg-gradient-to-br ${roleMeta.avatarGradient}`
+                  }`}
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  {user.avatarUrl ? (
+                    <img
+                      src={resolveApiUrl(user.avatarUrl)}
+                      alt={user.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    getInitials(user.name)
+                  )}
+                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                    <Pencil className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+                  </span>
                 </button>
+              ) : (
+                <div
+                  className={`w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-xl font-bold text-white ${
+                    user.avatarUrl
+                      ? "bg-slate-200 dark:bg-slate-800"
+                      : `bg-gradient-to-br ${roleMeta.avatarGradient}`
+                  }`}
+                >
+                  {user.avatarUrl ? (
+                    <img
+                      src={resolveApiUrl(user.avatarUrl)}
+                      alt={user.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    getInitials(user.name)
+                  )}
+                </div>
               )}
             </div>
 
@@ -1305,8 +1322,20 @@ export default function UserProfilePage() {
                     Banner e Foto de Perfil
                   </label>
                   <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-[#0b0f19] pb-4">
-                    {/* Banner Preview */}
-                    <div className="relative h-28 w-full overflow-hidden">
+                    {/* Banner Preview clicável */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => bannerInputRef.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          bannerInputRef.current?.click();
+                        }
+                      }}
+                      title="Clique para alterar o banner"
+                      className="group relative h-28 w-full overflow-hidden cursor-pointer"
+                    >
                       {bannerPreview && !removeBanner ? (
                         <img
                           src={bannerPreview}
@@ -1325,30 +1354,27 @@ export default function UserProfilePage() {
                         />
                       )}
 
-                      <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+                        <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-sm">
+                          <Pencil className="w-4 h-4" />
+                        </span>
+                      </div>
+
+                      {bannerPreview && !removeBanner && (
                         <button
                           type="button"
-                          onClick={() => bannerInputRef.current?.click()}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/55 hover:bg-black/75 text-white text-[11px] font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBannerFile(null);
+                            setBannerPreview(null);
+                            setRemoveBanner(true);
+                          }}
+                          title="Remover banner"
+                          className="absolute top-2 right-2 z-10 p-1.5 rounded-lg bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
                         >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>Trocar banner</span>
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                        {(bannerPreview && !removeBanner) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBannerFile(null);
-                              setBannerPreview(null);
-                              setRemoveBanner(true);
-                            }}
-                            title="Remover banner"
-                            className="p-1.5 rounded-lg bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      )}
                       <input
                         ref={bannerInputRef}
                         type="file"
@@ -1358,51 +1384,45 @@ export default function UserProfilePage() {
                       />
                     </div>
 
-                    {/* Avatar Preview + Ações */}
-                    <div className="px-4 flex items-end justify-between gap-3 -mt-9 relative z-10">
-                      <div className="flex items-end gap-3">
-                        <div
-                          className={`w-18 h-18 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-lg font-bold text-white shrink-0 ${
-                            avatarPreview && !removeAvatar
-                              ? "bg-slate-200 dark:bg-slate-800"
-                              : `bg-gradient-to-br ${roleMeta.avatarGradient}`
-                          }`}
+                    {/* Avatar Preview clicável */}
+                    <div className="px-4 flex items-end gap-2.5 -mt-9 relative z-10">
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        title="Clique para alterar a foto"
+                        className={`group relative w-18 h-18 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-lg font-bold text-white shrink-0 cursor-pointer ${
+                          avatarPreview && !removeAvatar
+                            ? "bg-slate-200 dark:bg-slate-800"
+                            : `bg-gradient-to-br ${roleMeta.avatarGradient}`
+                        }`}
+                      >
+                        {avatarPreview && !removeAvatar ? (
+                          <img
+                            src={avatarPreview}
+                            alt="Prévia do avatar"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          getInitials(editName || user.name)
+                        )}
+                        <span className="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                          <Pencil className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+                        </span>
+                      </button>
+                      {avatarPreview && !removeAvatar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarFile(null);
+                            setAvatarPreview(null);
+                            setRemoveAvatar(true);
+                          }}
+                          title="Remover foto"
+                          className="mb-1 p-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                         >
-                          {avatarPreview && !removeAvatar ? (
-                            <img
-                              src={avatarPreview}
-                              alt="Prévia do avatar"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            getInitials(editName || user.name)
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 pb-1">
-                          <button
-                            type="button"
-                            onClick={() => avatarInputRef.current?.click()}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>Trocar foto</span>
-                          </button>
-                          {(avatarPreview && !removeAvatar) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAvatarFile(null);
-                                setAvatarPreview(null);
-                                setRemoveAvatar(true);
-                              }}
-                              title="Remover foto"
-                              className="p-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <input
                         ref={avatarInputRef}
                         type="file"

@@ -37,8 +37,6 @@ import {
   Pencil,
   UserCheck,
   X,
-  Camera,
-  Image as ImageIcon,
   MapPin,
   Trash2,
 } from "lucide-react";
@@ -440,11 +438,13 @@ export default function ClientProfilePage() {
                 <button
                   type="button"
                   onClick={openEditModal}
-                  title="Personalizar banner e perfil do cliente"
-                  className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/50 hover:bg-black/70 text-white text-[11px] font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                  title="Personalizar banner do cliente"
+                  aria-label="Personalizar banner do cliente"
+                  className="group absolute inset-0 w-full h-full bg-black/0 hover:bg-black/40 transition-colors flex items-center justify-center cursor-pointer"
                 >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Personalizar</span>
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-sm">
+                    <Pencil className="w-4 h-4" />
+                  </span>
                 </button>
               )}
             </div>
@@ -454,32 +454,49 @@ export default function ClientProfilePage() {
             <div className="flex items-end justify-between flex-wrap gap-4 -mt-10 relative z-10">
               <div className="flex items-end gap-4 flex-wrap">
                 <div className="relative">
-                  <div
-                    className={`w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center font-bold text-xl text-white shrink-0 ${
-                      client.avatarUrl
-                        ? "bg-slate-200 dark:bg-slate-800"
-                        : "bg-gradient-to-br from-indigo-500 to-violet-600"
-                    }`}
-                  >
-                    {client.avatarUrl ? (
-                      <img
-                        src={resolveApiUrl(client.avatarUrl)}
-                        alt={client.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      getInitials(client.name)
-                    )}
-                  </div>
-                  {isAdmin && (
+                  {isAdmin ? (
                     <button
                       type="button"
                       onClick={openEditModal}
-                      title="Alterar foto do cliente"
-                      className="absolute -bottom-1 -right-1 w-7 h-7 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-brand-highlight-text dark:hover:text-white flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                      title="Personalizar foto do cliente"
+                      aria-label="Personalizar foto do cliente"
+                      className={`group relative w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center font-bold text-xl text-white shrink-0 cursor-pointer ${
+                        client.avatarUrl
+                          ? "bg-slate-200 dark:bg-slate-800"
+                          : "bg-gradient-to-br from-indigo-500 to-violet-600"
+                      }`}
                     >
-                      <Camera className="w-3.5 h-3.5" />
+                      {client.avatarUrl ? (
+                        <img
+                          src={resolveApiUrl(client.avatarUrl)}
+                          alt={client.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(client.name)
+                      )}
+                      <span className="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                        <Pencil className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+                      </span>
                     </button>
+                  ) : (
+                    <div
+                      className={`w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center font-bold text-xl text-white shrink-0 ${
+                        client.avatarUrl
+                          ? "bg-slate-200 dark:bg-slate-800"
+                          : "bg-gradient-to-br from-indigo-500 to-violet-600"
+                      }`}
+                    >
+                      {client.avatarUrl ? (
+                        <img
+                          src={resolveApiUrl(client.avatarUrl)}
+                          alt={client.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(client.name)
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -1135,7 +1152,19 @@ export default function ClientProfilePage() {
                   Banner e Foto do Cliente
                 </label>
                 <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-[#0b0f19] pb-4">
-                  <div className="relative h-28 w-full overflow-hidden">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => bannerInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        bannerInputRef.current?.click();
+                      }
+                    }}
+                    title="Clique para alterar o banner"
+                    className="group relative h-28 w-full overflow-hidden cursor-pointer"
+                  >
                     {bannerPreview && !removeBanner ? (
                       <img
                         src={bannerPreview}
@@ -1154,30 +1183,27 @@ export default function ClientProfilePage() {
                       />
                     )}
 
-                    <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+                      <span className="opacity-0 group-hover:opacity-100 transition-opacity w-9 h-9 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-sm">
+                        <Pencil className="w-4 h-4" />
+                      </span>
+                    </div>
+
+                    {bannerPreview && !removeBanner && (
                       <button
                         type="button"
-                        onClick={() => bannerInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/55 hover:bg-black/75 text-white text-[11px] font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBannerFile(null);
+                          setBannerPreview(null);
+                          setRemoveBanner(true);
+                        }}
+                        title="Remover banner"
+                        className="absolute top-2 right-2 z-10 p-1.5 rounded-lg bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
                       >
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        <span>Trocar banner</span>
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                      {bannerPreview && !removeBanner && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBannerFile(null);
-                            setBannerPreview(null);
-                            setRemoveBanner(true);
-                          }}
-                          title="Remover banner"
-                          className="p-1.5 rounded-lg bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    )}
                     <input
                       ref={bannerInputRef}
                       type="file"
@@ -1187,9 +1213,12 @@ export default function ClientProfilePage() {
                     />
                   </div>
 
-                  <div className="px-4 flex items-end gap-3 -mt-9 relative z-10">
-                    <div
-                      className={`w-18 h-18 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-lg font-bold text-white shrink-0 ${
+                  <div className="px-4 flex items-end gap-2.5 -mt-9 relative z-10">
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      title="Clique para alterar a foto"
+                      className={`group relative w-18 h-18 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-lg font-bold text-white shrink-0 cursor-pointer ${
                         avatarPreview && !removeAvatar
                           ? "bg-slate-200 dark:bg-slate-800"
                           : "bg-gradient-to-br from-indigo-500 to-violet-600"
@@ -1204,31 +1233,24 @@ export default function ClientProfilePage() {
                       ) : (
                         getInitials(editName || client.name)
                       )}
-                    </div>
-                    <div className="flex items-center gap-1.5 pb-1">
+                      <span className="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                        <Pencil className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+                      </span>
+                    </button>
+                    {avatarPreview && !removeAvatar && (
                       <button
                         type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                        onClick={() => {
+                          setAvatarFile(null);
+                          setAvatarPreview(null);
+                          setRemoveAvatar(true);
+                        }}
+                        title="Remover foto"
+                        className="mb-1 p-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                       >
-                        <Camera className="w-3.5 h-3.5" />
-                        <span>Trocar foto</span>
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                      {avatarPreview && !removeAvatar && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarFile(null);
-                            setAvatarPreview(null);
-                            setRemoveAvatar(true);
-                          }}
-                          title="Remover foto"
-                          className="p-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    )}
                     <input
                       ref={avatarInputRef}
                       type="file"
