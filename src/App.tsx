@@ -15,6 +15,7 @@ import EmployeesPage from "./pages/EmployeesPage";
 import ClientsPage from "./pages/ClientsPage";
 import ClientProfilePage from "./pages/ClientProfilePage";
 import SettingsPage from "./pages/SettingsPage";
+import UserProfilePage from "./pages/UserProfilePage";
 
 const PublicRecorderPage = lazy(() => import("./pages/PublicRecorderPage"));
 
@@ -78,6 +79,10 @@ export default function App() {
 
             {/* Menu Configurações */}
             <Route path="/dashboard/configuracoes" element={<SettingsPage />} />
+
+            {/* Perfil de Usuário (próprio ou de outro membro da equipe) */}
+            <Route path="/dashboard/perfil" element={<UserProfilePage />} />
+            <Route path="/dashboard/perfil/:id" element={<UserProfilePage />} />
           </Route>
 
           {/* Fallback 404 para rotas desconhecidas */}

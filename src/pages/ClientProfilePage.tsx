@@ -358,7 +358,10 @@ export default function ClientProfilePage() {
         {/* Card do Gestor Pessoal */}
         <div className="mt-4">
           {client.manager ? (
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#161f33] border border-slate-200 dark:border-slate-800 shadow-2xs">
+            <Link
+              to={`/dashboard/perfil/${client.manager.id}`}
+              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#161f33] border border-slate-200 dark:border-slate-800 hover:border-brand-accent/60 dark:hover:border-slate-600 shadow-2xs transition-colors"
+            >
               <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
                 {getInitials(client.manager.name)}
               </div>
@@ -373,7 +376,7 @@ export default function ClientProfilePage() {
                   </span>
                 )}
               </div>
-            </div>
+            </Link>
           ) : (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50/80 dark:bg-[#161f33]/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
               <UserCheck className="w-3.5 h-3.5 text-slate-400" />

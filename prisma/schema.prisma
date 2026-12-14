@@ -18,6 +18,10 @@ model User {
   password         String
   role             String                 @default("USER") // "ADMIN", "USER", "TECHNICIAN", "MANAGER"
   active           Boolean                @default(true)
+  avatarUrl        String?
+  bannerUrl        String?
+  location         String?
+  birthDate        String?                // YYYY-MM-DD
   createdAt        DateTime               @default(now())
   notifications    Notification[]
   workLogs         WorkLog[]

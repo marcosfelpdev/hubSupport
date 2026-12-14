@@ -61,6 +61,10 @@ router.post("/login", async (req: Request, res: Response): Promise<void> => {
         email: user.email,
         role: user.role,
         active: user.active,
+        avatarUrl: user.avatarUrl,
+        bannerUrl: user.bannerUrl,
+        location: user.location,
+        birthDate: user.birthDate,
       },
     });
   } catch (error) {

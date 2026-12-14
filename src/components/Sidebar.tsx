@@ -5,12 +5,14 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Sun, Moon, Building2, Smartphone, Calendar } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
+import { resolveApiUrl } from "@/services/api";
 
 interface User {
   id?: string | null;
   name?: string | null;
   email?: string | null;
   role?: string | null;
+  avatarUrl?: string | null;
 }
 
 export default function Sidebar({ user }: { user: User }) {
@@ -386,12 +388,31 @@ export default function Sidebar({ user }: { user: User }) {
             </div>
           )}
 
-          {/* Card de Usuário */}
+          {/* Card de Usuário (link para o perfil) */}
           {!isHovered ? (
-            <div
-              title={`${user.name || "Usuário"} (${getRoleLabel().replace(/^[^\s]+\s/, "")})`}
-              className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-xs mb-2 cursor-default ${
-                user.role === "ADMIN"
+            <Link
+              to={isRecording ? "#" : "/dashboard/perfil"}
+              onClick={(e) => {
+                if (isRecording) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              title={
+                isRecording
+                  ? "Finalize a gravação de tela antes de abrir o perfil"
+                  : `${user.name || "Usuário"} — Ver perfil`
+              }
+              className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-xs mb-2 overflow-hidden ring-2 transition-all ${
+                pathname?.startsWith("/dashboard/perfil")
+                  ? "ring-brand-accent dark:ring-white"
+                  : "ring-transparent hover:ring-slate-300 dark:hover:ring-slate-600"
+              } ${
+                isRecording ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
+              } ${
+                user.avatarUrl
+                  ? "bg-slate-200 dark:bg-slate-800"
+                  : user.role === "ADMIN"
                   ? "bg-gradient-to-br from-amber-500 to-amber-600"
                   : user.role === "MANAGER"
                   ? "bg-gradient-to-br from-purple-500 to-purple-600"
@@ -400,13 +421,36 @@ export default function Sidebar({ user }: { user: User }) {
                   : "bg-gradient-to-br from-indigo-500 to-indigo-600"
               }`}
             >
-              {initials}
-            </div>
+              {user.avatarUrl ? (
+                <img
+                  src={resolveApiUrl(user.avatarUrl)}
+                  alt={user.name || "Avatar"}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initials
+              )}
+            </Link>
           ) : (
-            <div className="bg-white dark:bg-[#111726] border border-slate-200/90 dark:border-slate-800 rounded-xl p-2.5 shadow-xs flex items-center gap-2.5 mb-2 animate-fade-in">
+            <Link
+              to={isRecording ? "#" : "/dashboard/perfil"}
+              onClick={(e) => {
+                if (isRecording) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              className={`bg-white dark:bg-[#111726] border rounded-xl p-2.5 shadow-xs flex items-center gap-2.5 mb-2 animate-fade-in transition-all ${
+                pathname?.startsWith("/dashboard/perfil")
+                  ? "border-brand-accent dark:border-slate-500 ring-1 ring-brand-accent/20"
+                  : "border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+              } ${isRecording ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            >
               <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-xs ${
-                  user.role === "ADMIN"
+                className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 shadow-xs overflow-hidden ${
+                  user.avatarUrl
+                    ? "bg-slate-200 dark:bg-slate-800"
+                    : user.role === "ADMIN"
                     ? "bg-gradient-to-br from-amber-500 to-amber-600"
                     : user.role === "MANAGER"
                     ? "bg-gradient-to-br from-purple-500 to-purple-600"
@@ -415,7 +459,15 @@ export default function Sidebar({ user }: { user: User }) {
                     : "bg-gradient-to-br from-indigo-500 to-indigo-600"
                 }`}
               >
-                {initials}
+                {user.avatarUrl ? (
+                  <img
+                    src={resolveApiUrl(user.avatarUrl)}
+                    alt={user.name || "Avatar"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white truncate leading-snug">
@@ -437,7 +489,7 @@ export default function Sidebar({ user }: { user: User }) {
                   {getRoleLabel()}
                 </span>
               </div>
-            </div>
+            </Link>
           )}
 
           {/* Botão de Logout */}
