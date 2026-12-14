@@ -158,6 +158,9 @@ model WorkLogStatusHistory {
 model Client {
   id        String        @id @default(cuid())
   name      String        @unique
+  avatarUrl String?
+  bannerUrl String?
+  location  String?
   managerId String?
   manager   User?         @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
   createdAt DateTime      @default(now())

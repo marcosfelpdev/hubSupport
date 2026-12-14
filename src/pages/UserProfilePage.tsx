@@ -822,8 +822,16 @@ export default function UserProfilePage() {
                       to={`/dashboard/clientes/${client.id}`}
                       className="group flex items-center gap-3 p-2.5 -mx-1 rounded-xl hover:bg-slate-50 dark:hover:bg-[#161f33] border border-transparent hover:border-slate-200/80 dark:hover:border-slate-800 transition-all"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-brand-highlight-bg dark:bg-slate-800 border border-brand-highlight-border/40 dark:border-slate-700 text-brand-highlight-text dark:text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0">
-                        {getInitials(client.name)}
+                      <div className="w-10 h-10 rounded-xl bg-brand-highlight-bg dark:bg-slate-800 border border-brand-highlight-border/40 dark:border-slate-700 text-brand-highlight-text dark:text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                        {client.avatarUrl ? (
+                          <img
+                            src={resolveApiUrl(client.avatarUrl)}
+                            alt={client.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          getInitials(client.name)
+                        )}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-slate-900 dark:text-white truncate group-hover:text-brand-highlight-text dark:group-hover:text-indigo-300 transition-colors">

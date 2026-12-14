@@ -114,6 +114,7 @@ async function buildProfilePayload(targetUserId: string, viewerId: string) {
       select: {
         id: true,
         name: true,
+        avatarUrl: true,
         createdAt: true,
       },
     }),
@@ -210,6 +211,7 @@ async function buildProfilePayload(targetUserId: string, viewerId: string) {
       return {
         id: client.id,
         name: client.name,
+        avatarUrl: client.avatarUrl,
         createdAt: client.createdAt,
         _count: {
           workLogs: workLogsCount,

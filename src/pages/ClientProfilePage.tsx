@@ -1,6 +1,8 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 import {
   api,
   ClientProfileData,
@@ -35,6 +37,10 @@ import {
   Pencil,
   UserCheck,
   X,
+  Camera,
+  Image as ImageIcon,
+  MapPin,
+  Trash2,
 } from "lucide-react";
 import TagBadge from "@/components/TagBadge";
 import { getStatusPill } from "@/components/ReportCardMinimized";
@@ -126,6 +132,9 @@ function getInitials(name: string) {
 export default function ClientProfilePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
+  const { theme } = useTheme();
+  const isAdmin = currentUser?.role === "ADMIN";
 
   const [data, setData] = useState<ClientProfileData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -143,13 +152,23 @@ export default function ClientProfilePage() {
   const [galleryUrls, setGalleryUrls] = useState<string[]>([]);
   const [galleryIndex, setGalleryIndex] = useState(0);
 
-  // Edição de Cliente & Gestor Pessoal
+  // Edição e Personalização de Cliente (exclusivo ADMIN)
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
+  const [editLocation, setEditLocation] = useState("");
   const [editManagerId, setEditManagerId] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [removeAvatar, setRemoveAvatar] = useState(false);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [bannerPreview, setBannerPreview] = useState<string | null>(null);
+  const [removeBanner, setRemoveBanner] = useState(false);
   const [employees, setEmployees] = useState<EmployeeItem[]>([]);
   const [editPending, setEditPending] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
 
   // Carrega lista de colaboradores ativos para seleção de gestor
   useEffect(() => {
@@ -211,17 +230,74 @@ export default function ClientProfilePage() {
     fetchClientProfile();
   }, [fetchClientProfile]);
 
+  useEffect(() => {
+    return () => {
+      if (avatarPreview && avatarPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerPreview && bannerPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(bannerPreview);
+      }
+    };
+  }, [bannerPreview]);
+
   const openEditModal = () => {
-    if (!data?.client) return;
+    if (!data?.client || !isAdmin) return;
     setEditName(data.client.name);
+    setEditLocation(data.client.location || "");
     setEditManagerId(data.client.managerId || data.client.manager?.id || "");
+    setAvatarFile(null);
+    setAvatarPreview(data.client.avatarUrl ? resolveApiUrl(data.client.avatarUrl) : null);
+    setRemoveAvatar(false);
+    setBannerFile(null);
+    setBannerPreview(data.client.bannerUrl ? resolveApiUrl(data.client.bannerUrl) : null);
+    setRemoveBanner(false);
     setEditError(null);
     setIsEditOpen(true);
   };
 
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setEditError("Selecione uma imagem válida (JPG, PNG, WEBP ou GIF) para a foto do cliente.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setEditError("A foto do cliente deve ter no máximo 10MB.");
+      return;
+    }
+    setEditError(null);
+    setAvatarFile(file);
+    setRemoveAvatar(false);
+    setAvatarPreview(URL.createObjectURL(file));
+  };
+
+  const handleBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setEditError("Selecione uma imagem válida (JPG, PNG, WEBP ou GIF) para o banner.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setEditError("O banner do cliente deve ter no máximo 10MB.");
+      return;
+    }
+    setEditError(null);
+    setBannerFile(file);
+    setRemoveBanner(false);
+    setBannerPreview(URL.createObjectURL(file));
+  };
+
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!data?.client) return;
+    if (!data?.client || !isAdmin) return;
     if (!editName.trim()) {
       setEditError("O nome do cliente é obrigatório.");
       return;
@@ -230,10 +306,21 @@ export default function ClientProfilePage() {
     try {
       setEditPending(true);
       setEditError(null);
-      await api.clients.update(data.client.id, {
-        name: editName.trim(),
-        managerId: editManagerId || null,
-      });
+      const formData = new FormData();
+      formData.append("name", editName.trim());
+      formData.append("location", editLocation.trim());
+      formData.append("managerId", editManagerId || "");
+      if (avatarFile) {
+        formData.append("avatar", avatarFile);
+      } else if (removeAvatar) {
+        formData.append("removeAvatar", "true");
+      }
+      if (bannerFile) {
+        formData.append("banner", bannerFile);
+      } else if (removeBanner) {
+        formData.append("removeBanner", "true");
+      }
+      await api.clients.update(data.client.id, formData);
       await fetchClientProfile();
       setIsEditOpen(false);
     } catch (err) {
@@ -315,74 +402,160 @@ export default function ClientProfilePage() {
           </button>
         </div>
 
-        {/* Logo abaixo: Span "Cliente" */}
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-xs uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
-            <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Cliente</span>
-          </span>
-          <span className="text-slate-300 dark:text-slate-700">•</span>
-          <span className="text-xs text-slate-400 dark:text-slate-500">
-            Cadastrado em {formatDate(client.createdAt)}
-          </span>
-        </div>
+        {/* Card de Perfil do Cliente com Banner e Avatar */}
+        <div className="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+          <div className="p-3 pb-0">
+            <div className="relative h-32 sm:h-36 rounded-xl overflow-hidden border border-slate-200/70 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+              {client.bannerUrl ? (
+                <img
+                  src={resolveApiUrl(client.bannerUrl)}
+                  alt={`Banner de ${client.name}`}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div
+                  className="w-full h-full relative"
+                  style={{
+                    background:
+                      theme === "dark"
+                        ? "linear-gradient(135deg, #1e293b 0%, #312e81 55%, #0f172a 100%)"
+                        : "linear-gradient(135deg, var(--brand-highlight-dot) 0%, var(--brand-accent) 65%, var(--brand-accent-hover) 100%)",
+                  }}
+                >
+                  <svg
+                    className="absolute inset-0 w-full h-full opacity-20"
+                    viewBox="0 0 800 160"
+                    fill="none"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <circle cx="720" cy="24" r="110" stroke="white" strokeWidth="1.5" />
+                    <circle cx="720" cy="24" r="68" stroke="white" strokeWidth="1" />
+                    <path d="M-20 140 L260 10 L420 170" stroke="white" strokeWidth="1.5" />
+                  </svg>
+                </div>
+              )}
 
-        {/* Logo abaixo do span: Nome do Cliente em Destaque */}
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-bold text-base flex items-center justify-center shrink-0 shadow-xs">
-              {getInitials(client.name)}
-            </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                {client.name}
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Histórico centralizado de chamados, atendimentos e reuniões de alinhamento
-              </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  title="Personalizar banner e perfil do cliente"
+                  className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/50 hover:bg-black/70 text-white text-[11px] font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Personalizar</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openEditModal()}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-white dark:bg-[#161f33] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors shadow-2xs cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>Editar Cliente</span>
-            </button>
-          </div>
-        </div>
+          <div className="px-5 sm:px-6 pb-6">
+            <div className="flex items-end justify-between flex-wrap gap-4 -mt-10 relative z-10">
+              <div className="flex items-end gap-4 flex-wrap">
+                <div className="relative">
+                  <div
+                    className={`w-20 h-20 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center font-bold text-xl text-white shrink-0 ${
+                      client.avatarUrl
+                        ? "bg-slate-200 dark:bg-slate-800"
+                        : "bg-gradient-to-br from-indigo-500 to-violet-600"
+                    }`}
+                  >
+                    {client.avatarUrl ? (
+                      <img
+                        src={resolveApiUrl(client.avatarUrl)}
+                        alt={client.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      getInitials(client.name)
+                    )}
+                  </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={openEditModal}
+                      title="Alterar foto do cliente"
+                      className="absolute -bottom-1 -right-1 w-7 h-7 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-brand-highlight-text dark:hover:text-white flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-        {/* Card do Gestor Pessoal */}
-        <div className="mt-4">
-          {client.manager ? (
-            <Link
-              to={`/dashboard/perfil/${client.manager.id}`}
-              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#161f33] border border-slate-200 dark:border-slate-800 hover:border-brand-accent/60 dark:hover:border-slate-600 shadow-2xs transition-colors"
-            >
-              <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
-                {getInitials(client.manager.name)}
+                <div className="pt-11 sm:pt-12">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className="text-xs uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-brand-highlight-dot dark:text-indigo-400" />
+                      <span>Cliente</span>
+                    </span>
+                    <span className="text-slate-300 dark:text-slate-700">•</span>
+                    <span className="text-xs text-slate-400 dark:text-slate-500">
+                      Cadastrado em {formatDate(client.createdAt)}
+                    </span>
+                    {client.location && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-700">•</span>
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                          <MapPin className="w-3.5 h-3.5 text-brand-highlight-dot dark:text-indigo-400" />
+                          <span>{client.location}</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    {client.name}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Histórico centralizado de chamados, atendimentos e reuniões de alinhamento
+                  </p>
+                </div>
               </div>
-              <div className="text-xs">
-                <span className="text-slate-400 dark:text-slate-500 mr-1.5 font-medium">Gestor Pessoal:</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  {client.manager.name}
-                </span>
-                {client.manager.role && (
-                  <span className="ml-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md border border-indigo-200/60 dark:border-indigo-900/60">
-                    {client.manager.role}
-                  </span>
-                )}
-              </div>
-            </Link>
-          ) : (
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50/80 dark:bg-[#161f33]/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
-              <UserCheck className="w-3.5 h-3.5 text-slate-400" />
-              <span>Sem gestor pessoal atribuído</span>
+
+              {isAdmin && (
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={openEditModal}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-brand-accent hover:bg-brand-accent-hover text-brand-accent-foreground dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 transition-colors shadow-2xs cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Editar Cliente</span>
+                  </button>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Card do Gestor Pessoal */}
+            <div className="mt-4">
+              {client.manager ? (
+                <Link
+                  to={`/dashboard/perfil/${client.manager.id}`}
+                  className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#161f33] border border-slate-200 dark:border-slate-800 hover:border-brand-accent/60 dark:hover:border-slate-600 shadow-2xs transition-colors"
+                >
+                  <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
+                    {getInitials(client.manager.name)}
+                  </div>
+                  <div className="text-xs">
+                    <span className="text-slate-400 dark:text-slate-500 mr-1.5 font-medium">Gestor Pessoal:</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {client.manager.name}
+                    </span>
+                    {client.manager.role && (
+                      <span className="ml-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md border border-indigo-200/60 dark:border-indigo-900/60">
+                        {client.manager.role}
+                      </span>
+                    )}
+                  </div>
+                </Link>
+              ) : (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50/80 dark:bg-[#161f33]/60 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                  <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Sem gestor pessoal atribuído</span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Mini Cards de Métricas SaaS */}
@@ -914,24 +1087,29 @@ export default function ClientProfilePage() {
         }}
       />
 
-      {/* ================= MODAL: EDITAR CLIENTE ================= */}
-      {isEditOpen && typeof document !== "undefined" && createPortal(
+      {/* ================= MODAL: EDITAR & PERSONALIZAR CLIENTE (ADMIN) ================= */}
+      {isAdmin && isEditOpen && typeof document !== "undefined" && createPortal(
         <div
           className="fixed inset-0 bg-slate-900/40 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fade-in"
           onClick={() => !editPending && setIsEditOpen(false)}
         >
           <div
-            className="bg-white dark:bg-[#111726] rounded-2xl shadow-2xl p-6 sm:p-7 border border-slate-200 dark:border-slate-800 max-w-md w-full animate-scale-in flex flex-col gap-4"
+            className="bg-white dark:bg-[#111726] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full animate-scale-in overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-brand-highlight-bg dark:bg-indigo-950/60 text-brand-highlight-dot dark:text-indigo-400 flex items-center justify-center shrink-0 border border-brand-highlight-border/80 dark:border-indigo-800/60">
                   <Pencil className="w-4 h-4" />
                 </div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Editar Cliente
-                </h3>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
+                    Editar e Personalizar Cliente
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Foto, banner, localização e gestor pessoal
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -943,14 +1121,125 @@ export default function ClientProfilePage() {
               </button>
             </div>
 
-            {editError && (
-              <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-xs rounded-xl p-3 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                <span>{editError}</span>
-              </div>
-            )}
+            <form onSubmit={handleEditSubmit} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+              {editError && (
+                <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-xs rounded-xl p-3 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>{editError}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleEditSubmit} className="space-y-4">
+              {/* Pré-visualização de Banner + Foto do Cliente */}
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 block">
+                  Banner e Foto do Cliente
+                </label>
+                <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-[#0b0f19] pb-4">
+                  <div className="relative h-28 w-full overflow-hidden">
+                    {bannerPreview && !removeBanner ? (
+                      <img
+                        src={bannerPreview}
+                        alt="Prévia do banner do cliente"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full"
+                        style={{
+                          background:
+                            theme === "dark"
+                              ? "linear-gradient(135deg, #1e293b 0%, #312e81 55%, #0f172a 100%)"
+                              : "linear-gradient(135deg, var(--brand-highlight-dot) 0%, var(--brand-accent) 65%, var(--brand-accent-hover) 100%)",
+                        }}
+                      />
+                    )}
+
+                    <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => bannerInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/55 hover:bg-black/75 text-white text-[11px] font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Trocar banner</span>
+                      </button>
+                      {bannerPreview && !removeBanner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBannerFile(null);
+                            setBannerPreview(null);
+                            setRemoveBanner(true);
+                          }}
+                          title="Remover banner"
+                          className="p-1.5 rounded-lg bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={bannerInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleBannerChange}
+                      className="hidden"
+                    />
+                  </div>
+
+                  <div className="px-4 flex items-end gap-3 -mt-9 relative z-10">
+                    <div
+                      className={`w-18 h-18 rounded-2xl border-4 border-white dark:border-[#111726] shadow-md overflow-hidden flex items-center justify-center text-lg font-bold text-white shrink-0 ${
+                        avatarPreview && !removeAvatar
+                          ? "bg-slate-200 dark:bg-slate-800"
+                          : "bg-gradient-to-br from-indigo-500 to-violet-600"
+                      }`}
+                    >
+                      {avatarPreview && !removeAvatar ? (
+                        <img
+                          src={avatarPreview}
+                          alt="Prévia da foto do cliente"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(editName || client.name)
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 pb-1">
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Trocar foto</span>
+                      </button>
+                      {avatarPreview && !removeAvatar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarFile(null);
+                            setAvatarPreview(null);
+                            setRemoveAvatar(true);
+                          }}
+                          title="Remover foto"
+                          className="p-1.5 rounded-lg bg-white dark:bg-[#161f33] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleAvatarChange}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Nome do Cliente */}
               <div>
                 <label
@@ -971,28 +1260,49 @@ export default function ClientProfilePage() {
                 />
               </div>
 
-              {/* Gestor Pessoal */}
-              <div>
-                <label
-                  htmlFor="edit-profile-manager-select"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5"
-                >
-                  Gestor Pessoal <span className="text-xs text-slate-400 normal-case font-normal">(Opcional)</span>
-                </label>
-                <select
-                  id="edit-profile-manager-select"
-                  value={editManagerId}
-                  onChange={(e) => setEditManagerId(e.target.value)}
-                  disabled={editPending}
-                  className="w-full bg-white dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 focus:border-brand-focus-border dark:focus:border-slate-400 focus:ring-1 focus:ring-brand-focus-ring dark:focus:ring-slate-400 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm transition-all shadow-xs outline-none cursor-pointer"
-                >
-                  <option value="">Nenhum gestor atribuído</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} {emp.role ? `(${emp.role})` : ""}
-                    </option>
-                  ))}
-                </select>
+              {/* Localização e Gestor Pessoal */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="edit-profile-client-location"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5"
+                  >
+                    Localização <span className="text-xs text-slate-400 normal-case font-normal">(Opcional)</span>
+                  </label>
+                  <input
+                    id="edit-profile-client-location"
+                    type="text"
+                    maxLength={120}
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    placeholder="Ex: São Paulo, SP"
+                    disabled={editPending}
+                    className="w-full bg-white dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 focus:border-brand-focus-border dark:focus:border-slate-400 focus:ring-1 focus:ring-brand-focus-ring dark:focus:ring-slate-400 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm transition-all shadow-xs outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-profile-manager-select"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5"
+                  >
+                    Gestor Pessoal <span className="text-xs text-slate-400 normal-case font-normal">(Opcional)</span>
+                  </label>
+                  <select
+                    id="edit-profile-manager-select"
+                    value={editManagerId}
+                    onChange={(e) => setEditManagerId(e.target.value)}
+                    disabled={editPending}
+                    className="w-full bg-white dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 focus:border-brand-focus-border dark:focus:border-slate-400 focus:ring-1 focus:ring-brand-focus-ring dark:focus:ring-slate-400 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm transition-all shadow-xs outline-none cursor-pointer"
+                  >
+                    <option value="">Nenhum gestor atribuído</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} {emp.role ? `(${emp.role})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Botões de Ação */}
