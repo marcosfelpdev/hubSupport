@@ -192,6 +192,7 @@ export interface AgendaEventItem {
   id: string;
   date: string;
   time: string;
+  endTime?: string | null;
   title: string;
   category: "Reunião" | "Atendimento" | "Técnico" | "Lembrete" | string;
   completed: boolean;
@@ -788,9 +789,11 @@ export const api = {
       title: string;
       date: string;
       time: string;
+      endTime?: string | null;
       category: string;
       employeeId: string;
       clientId: string;
+      notes?: string | null;
     }): Promise<{ success: boolean; event: AgendaEventItem }> {
       return request<{ success: boolean; event: AgendaEventItem }>("/api/agenda", {
         method: "POST",
@@ -803,6 +806,7 @@ export const api = {
         title: string;
         date: string;
         time: string;
+        endTime: string | null;
         category: string;
         completed: boolean;
         employeeId: string | null;
