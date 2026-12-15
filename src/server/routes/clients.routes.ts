@@ -1,8 +1,22 @@
 import { Router, Request, Response } from "express";
 import { prisma } from "../../lib/prisma";
-import { authenticateToken, requireTechnicianOrAdmin } from "../auth";
+import { authenticateToken, requireAdmin, requireTechnicianOrAdmin } from "../auth";
+import { uploadFileFromDisk, deleteFile } from "../services/r2Storage";
+import {
+  optionalProfileImageUpload,
+  getImageExtension,
+  cleanupTempFiles,
+} from "../middlewares/imageUpload";
 
 const router = Router();
+
+const clientManagerSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  avatarUrl: true,
+};
 
 // GET /api/clients - Lista todos os clientes com contagem de atendimentos e reuniões
 router.get("/", authenticateToken, async (req: Request, res: Response): Promise<void> => {
@@ -11,7 +25,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
       orderBy: { name: "asc" },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
         _count: {
           select: {
@@ -110,7 +124,7 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
       },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
       },
     });
@@ -153,7 +167,7 @@ router.get("/:id", authenticateToken, async (req: Request, res: Response): Promi
       where: { id },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
       },
     });
@@ -228,107 +242,170 @@ router.get("/:id", authenticateToken, async (req: Request, res: Response): Promi
   }
 });
 
-// PUT /api/clients/:id - Atualiza dados do cliente (nome e/ou gestor pessoal)
-router.put("/:id", authenticateToken, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = req.params.id as string;
-    const { name, managerId } = req.body;
+// PUT /api/clients/:id - Atualiza dados e personalização do cliente (exclusivo para ADMIN)
+router.put(
+  "/:id",
+  authenticateToken,
+  requireAdmin,
+  optionalProfileImageUpload,
+  async (req: Request, res: Response): Promise<void> => {
+    const filesMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
+    const avatarFile = filesMap.avatar?.[0];
+    const bannerFile = filesMap.banner?.[0];
 
-    const existingClient = await prisma.client.findUnique({
-      where: { id },
-    });
+    try {
+      const id = req.params.id as string;
+      const { name, managerId, location, removeAvatar, removeBanner } = req.body;
 
-    if (!existingClient) {
-      res.status(404).json({ error: "Cliente não encontrado." });
-      return;
-    }
+      const existingClient = await prisma.client.findUnique({
+        where: { id },
+      });
 
-    let cleanName: string | undefined = undefined;
-    if (name !== undefined) {
-      if (typeof name !== "string" || !name.trim()) {
-        res.status(400).json({ error: "Nome do cliente inválido." });
+      if (!existingClient) {
+        res.status(404).json({ error: "Cliente não encontrado." });
         return;
       }
-      cleanName = name.trim();
 
-      // Valida duplicidade de nome excluindo o próprio cliente
-      if (cleanName !== existingClient.name) {
-        const duplicate = await prisma.client.findFirst({
+      let cleanName: string | undefined = undefined;
+      if (name !== undefined) {
+        if (typeof name !== "string" || !name.trim()) {
+          res.status(400).json({ error: "Nome do cliente inválido." });
+          return;
+        }
+        cleanName = name.trim();
+
+        // Valida duplicidade de nome excluindo o próprio cliente
+        if (cleanName !== existingClient.name) {
+          const duplicate = await prisma.client.findFirst({
+            where: {
+              id: { not: id },
+              name: { equals: cleanName, mode: "insensitive" },
+            },
+          });
+
+          if (duplicate) {
+            res.status(409).json({ error: "Já existe outro cliente cadastrado com este nome." });
+            return;
+          }
+        }
+      }
+
+      let cleanManagerId: string | null | undefined = undefined;
+      if (managerId !== undefined) {
+        if (managerId === null || (typeof managerId === "string" && managerId.trim() === "")) {
+          cleanManagerId = null;
+        } else if (typeof managerId === "string") {
+          const trimmedId = managerId.trim();
+          const user = await prisma.user.findUnique({
+            where: { id: trimmedId },
+          });
+          if (!user) {
+            res.status(400).json({ error: "Gestor informado não encontrado." });
+            return;
+          }
+          cleanManagerId = trimmedId;
+        } else {
+          res.status(400).json({ error: "ID do gestor inválido." });
+          return;
+        }
+      }
+
+      let cleanLocation: string | null | undefined = undefined;
+      if (location !== undefined) {
+        const trimmedLocation = String(location).trim();
+        if (trimmedLocation.length > 120) {
+          res.status(400).json({ error: "A localização deve ter no máximo 120 caracteres." });
+          return;
+        }
+        cleanLocation = trimmedLocation || null;
+      }
+
+      let nextAvatarUrl: string | null | undefined = undefined;
+      let nextBannerUrl: string | null | undefined = undefined;
+      const filesToDeleteAfterUpdate: string[] = [];
+
+      if (avatarFile) {
+        const ext = getImageExtension(avatarFile);
+        const key = `uploads/client-avatar-${id}-${Date.now()}${ext}`;
+        await uploadFileFromDisk(avatarFile.path, key, avatarFile.mimetype);
+        nextAvatarUrl = `/${key}`;
+        if (existingClient.avatarUrl && existingClient.avatarUrl.startsWith("/uploads/")) {
+          filesToDeleteAfterUpdate.push(existingClient.avatarUrl.replace(/^\/+/, ""));
+        }
+      } else if (removeAvatar === "true" || removeAvatar === true) {
+        nextAvatarUrl = null;
+        if (existingClient.avatarUrl && existingClient.avatarUrl.startsWith("/uploads/")) {
+          filesToDeleteAfterUpdate.push(existingClient.avatarUrl.replace(/^\/+/, ""));
+        }
+      }
+
+      if (bannerFile) {
+        const ext = getImageExtension(bannerFile);
+        const key = `uploads/client-banner-${id}-${Date.now()}${ext}`;
+        await uploadFileFromDisk(bannerFile.path, key, bannerFile.mimetype);
+        nextBannerUrl = `/${key}`;
+        if (existingClient.bannerUrl && existingClient.bannerUrl.startsWith("/uploads/")) {
+          filesToDeleteAfterUpdate.push(existingClient.bannerUrl.replace(/^\/+/, ""));
+        }
+      } else if (removeBanner === "true" || removeBanner === true) {
+        nextBannerUrl = null;
+        if (existingClient.bannerUrl && existingClient.bannerUrl.startsWith("/uploads/")) {
+          filesToDeleteAfterUpdate.push(existingClient.bannerUrl.replace(/^\/+/, ""));
+        }
+      }
+
+      // Se o nome foi alterado, atualiza referências retroativas em atendimentos
+      if (cleanName && cleanName !== existingClient.name) {
+        await prisma.workLog.updateMany({
           where: {
-            id: { not: id },
-            name: { equals: cleanName, mode: "insensitive" },
+            OR: [
+              { clientId: existingClient.id },
+              { clientOrOffice: { equals: existingClient.name, mode: "insensitive" } },
+            ],
+          },
+          data: {
+            clientOrOffice: cleanName,
+            clientId: existingClient.id,
           },
         });
 
-        if (duplicate) {
-          res.status(409).json({ error: "Já existe outro cliente cadastrado com este nome." });
-          return;
-        }
-      }
-    }
-
-    let cleanManagerId: string | null | undefined = undefined;
-    if (managerId !== undefined) {
-      if (managerId === null || (typeof managerId === "string" && managerId.trim() === "")) {
-        cleanManagerId = null;
-      } else if (typeof managerId === "string") {
-        const trimmedId = managerId.trim();
-        const user = await prisma.user.findUnique({
-          where: { id: trimmedId },
+        await prisma.agendaEvent.updateMany({
+          where: { clientId: existingClient.id },
+          data: {
+            clientId: existingClient.id,
+          },
         });
-        if (!user) {
-          res.status(400).json({ error: "Gestor informado não encontrado." });
-          return;
-        }
-        cleanManagerId = trimmedId;
-      } else {
-        res.status(400).json({ error: "ID do gestor inválido." });
-        return;
       }
-    }
 
-    // Se o nome foi alterado, atualiza referências retroativas em atendimentos
-    if (cleanName && cleanName !== existingClient.name) {
-      await prisma.workLog.updateMany({
-        where: {
-          OR: [
-            { clientId: existingClient.id },
-            { clientOrOffice: { equals: existingClient.name, mode: "insensitive" } },
-          ],
-        },
+      const updated = await prisma.client.update({
+        where: { id },
         data: {
-          clientOrOffice: cleanName,
-          clientId: existingClient.id,
+          ...(cleanName !== undefined ? { name: cleanName } : {}),
+          ...(cleanManagerId !== undefined ? { managerId: cleanManagerId } : {}),
+          ...(cleanLocation !== undefined ? { location: cleanLocation } : {}),
+          ...(nextAvatarUrl !== undefined ? { avatarUrl: nextAvatarUrl } : {}),
+          ...(nextBannerUrl !== undefined ? { bannerUrl: nextBannerUrl } : {}),
+        },
+        include: {
+          manager: {
+            select: clientManagerSelect,
+          },
         },
       });
 
-      await prisma.agendaEvent.updateMany({
-        where: { clientId: existingClient.id },
-        data: {
-          clientId: existingClient.id,
-        },
-      });
+      for (const oldKey of filesToDeleteAfterUpdate) {
+        await deleteFile(oldKey);
+      }
+
+      res.json({ success: true, client: updated });
+    } catch (error) {
+      console.error("[Clients] Erro ao atualizar cliente:", error);
+      res.status(500).json({ error: "Erro interno ao atualizar cliente." });
+    } finally {
+      await cleanupTempFiles([avatarFile, bannerFile]);
     }
-
-    const updated = await prisma.client.update({
-      where: { id },
-      data: {
-        ...(cleanName !== undefined ? { name: cleanName } : {}),
-        ...(cleanManagerId !== undefined ? { managerId: cleanManagerId } : {}),
-      },
-      include: {
-        manager: {
-          select: { id: true, name: true, email: true, role: true },
-        },
-      },
-    });
-
-    res.json({ success: true, client: updated });
-  } catch (error) {
-    console.error("[Clients] Erro ao atualizar cliente:", error);
-    res.status(500).json({ error: "Erro interno ao atualizar cliente." });
   }
-});
+);
 
 // DELETE /api/clients/:id - Remoção de cliente (apenas administradores ou técnicos)
 router.delete(

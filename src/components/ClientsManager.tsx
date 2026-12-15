@@ -1,7 +1,7 @@
 import { useState, useTransition, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { api, ClientItem, EmployeeItem } from "@/services/api";
+import { api, ClientItem, EmployeeItem, resolveApiUrl } from "@/services/api";
 import {
   Building2,
   Plus,
@@ -69,7 +69,8 @@ export default function ClientsManager({
   const [isPending, startTransition] = useTransition();
 
   // Permissões
-  const canDelete = currentUser.role === "ADMIN" || currentUser.role === "TECHNICIAN";
+  const isAdmin = currentUser.role === "ADMIN";
+  const canDelete = isAdmin || currentUser.role === "TECHNICIAN";
 
   // Estados de Modais
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -351,8 +352,16 @@ export default function ClientsManager({
                       {/* 1. Avatar & Nome do Cliente */}
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
-                            {getInitials(client.name)}
+                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform overflow-hidden">
+                            {client.avatarUrl ? (
+                              <img
+                                src={resolveApiUrl(client.avatarUrl)}
+                                alt={client.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              getInitials(client.name)
+                            )}
                           </div>
                           <div className="min-w-0">
                             <span className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-brand-highlight-dot dark:group-hover:text-indigo-400 transition-colors block truncate">
@@ -370,8 +379,16 @@ export default function ClientsManager({
                       <td className="px-6 py-4">
                         {client.manager ? (
                           <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
-                              {getInitials(client.manager.name)}
+                            <div className="w-7 h-7 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0 overflow-hidden">
+                              {client.manager.avatarUrl ? (
+                                <img
+                                  src={resolveApiUrl(client.manager.avatarUrl)}
+                                  alt={client.manager.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                getInitials(client.manager.name)
+                              )}
                             </div>
                             <div className="min-w-0">
                               <span className="text-xs font-semibold text-slate-900 dark:text-white block truncate">
@@ -416,17 +433,19 @@ export default function ClientsManager({
                           className="flex items-center justify-end gap-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            title="Editar cliente e gestor"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditModal(client);
-                            }}
-                            className="text-slate-400 dark:text-slate-500 hover:text-brand-highlight-dot dark:hover:text-indigo-400 hover:bg-brand-highlight-bg dark:hover:bg-indigo-950/40 p-2 rounded-xl transition-all cursor-pointer"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              title="Editar cliente e gestor"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditModal(client);
+                              }}
+                              className="text-slate-400 dark:text-slate-500 hover:text-brand-highlight-dot dark:hover:text-indigo-400 hover:bg-brand-highlight-bg dark:hover:bg-indigo-950/40 p-2 rounded-xl transition-all cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
 
                           <button
                             type="button"

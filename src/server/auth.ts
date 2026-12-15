@@ -18,6 +18,10 @@ export interface AuthenticatedUser {
   email: string;
   role: string;
   active: boolean;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  location?: string | null;
+  birthDate?: string | null;
 }
 
 declare global {
@@ -65,6 +69,10 @@ export async function verifySessionToken(token: string): Promise<AuthenticatedUs
         email: true,
         role: true,
         active: true,
+        avatarUrl: true,
+        bannerUrl: true,
+        location: true,
+        birthDate: true,
       },
     });
 

@@ -16,6 +16,7 @@ import clientsRoutes from "./routes/clients.routes";
 import categoriesRoutes from "./routes/categories.routes";
 import cardsRoutes from "./routes/cards.routes";
 import importantLinksRoutes from "./routes/importantLinks.routes";
+import profileRoutes from "./routes/profile.routes";
 import { getFileStream } from "./services/r2Storage";
 import { getLatestApkVersion } from "./phoneFinder/apkVersionService";
 
@@ -39,11 +40,28 @@ if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
+const EXT_MIME_MAP: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+};
+
 app.get("/uploads/:filename", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const key = `uploads/${req.params.filename}`;
+    const filename = String(req.params.filename);
+    const key = `uploads/${filename}`;
     const fileInfo = await getFileStream(key);
-    res.setHeader("Content-Type", fileInfo.contentType || "application/octet-stream");
+    const ext = path.extname(filename).toLowerCase();
+    res.setHeader(
+      "Content-Type",
+      fileInfo.contentType || EXT_MIME_MAP[ext] || "application/octet-stream"
+    );
     if (fileInfo.contentLength) {
       res.setHeader("Content-Length", fileInfo.contentLength);
     }
@@ -122,6 +140,7 @@ app.use("/api/clients", clientsRoutes);
 app.use("/api/categories", categoriesRoutes);
 app.use("/api/cards", cardsRoutes);
 app.use("/api/important-links", importantLinksRoutes);
+app.use("/api/profile", profileRoutes);
 
 // Servir frontend SPA compilado se existir (Modo Produção ou Build Estática)
 const DIST_DIR = path.join(process.cwd(), "dist");

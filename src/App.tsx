@@ -7,6 +7,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 
 import LoginPage from "./pages/LoginPage";
 import DashboardOverviewPage from "./pages/DashboardOverviewPage";
+import CalendarPage from "./pages/CalendarPage";
 import DashboardPage from "./pages/DashboardPage";
 import PhoneFinderPage from "./pages/PhoneFinderPage";
 import TechnicianPage from "./pages/TechnicianPage";
@@ -14,6 +15,7 @@ import EmployeesPage from "./pages/EmployeesPage";
 import ClientsPage from "./pages/ClientsPage";
 import ClientProfilePage from "./pages/ClientProfilePage";
 import SettingsPage from "./pages/SettingsPage";
+import UserProfilePage from "./pages/UserProfilePage";
 
 const PublicRecorderPage = lazy(() => import("./pages/PublicRecorderPage"));
 
@@ -51,6 +53,9 @@ export default function App() {
             {/* Menu Dashboard Geral */}
             <Route path="/dashboard" element={<DashboardOverviewPage />} />
 
+            {/* Menu Calendário */}
+            <Route path="/dashboard/calendario" element={<CalendarPage />} />
+
             {/* Menu Atendimentos (registro e feed diário) */}
             <Route path="/dashboard/atendimentos" element={<DashboardPage />} />
 
@@ -74,6 +79,10 @@ export default function App() {
 
             {/* Menu Configurações */}
             <Route path="/dashboard/configuracoes" element={<SettingsPage />} />
+
+            {/* Perfil de Usuário (próprio ou de outro membro da equipe) */}
+            <Route path="/dashboard/perfil" element={<UserProfilePage />} />
+            <Route path="/dashboard/perfil/:id" element={<UserProfilePage />} />
           </Route>
 
           {/* Fallback 404 para rotas desconhecidas */}

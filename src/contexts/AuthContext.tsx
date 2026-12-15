@@ -7,6 +7,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateUser: (updated: Partial<UserProfile>) => void;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -48,6 +50,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   }
 
+  function updateUser(updated: Partial<UserProfile>) {
+    setUser((prev) => (prev ? { ...prev, ...updated } : prev));
+  }
+
+  async function refreshUser() {
+    const data = await api.auth.me();
+    setUser(data.user);
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -56,6 +67,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         login,
         logout,
+        updateUser,
+        refreshUser,
       }}
     >
       {children}
