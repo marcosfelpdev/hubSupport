@@ -379,8 +379,16 @@ export default function ClientsManager({
                       <td className="px-6 py-4">
                         {client.manager ? (
                           <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
-                              {getInitials(client.manager.name)}
+                            <div className="w-7 h-7 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0 overflow-hidden">
+                              {client.manager.avatarUrl ? (
+                                <img
+                                  src={resolveApiUrl(client.manager.avatarUrl)}
+                                  alt={client.manager.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                getInitials(client.manager.name)
+                              )}
                             </div>
                             <div className="min-w-0">
                               <span className="text-xs font-semibold text-slate-900 dark:text-white block truncate">
