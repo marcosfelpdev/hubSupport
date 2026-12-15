@@ -39,6 +39,7 @@ async function main() {
         email: `user.cprof.${ts}@hubsupport.test`,
         password: "hash",
         role: "TECHNICIAN",
+        avatarUrl: `/uploads/test-mgr-${ts}.png`,
       },
     });
     userId = regularUser.id;
@@ -113,17 +114,34 @@ async function main() {
     if (adminJson.client.avatarUrl) createdUploadKeys.push(adminJson.client.avatarUrl);
     if (adminJson.client.bannerUrl) createdUploadKeys.push(adminJson.client.bannerUrl);
 
-    // 3. GET /api/clients/:id deve retornar os campos personalizados
+    // 3. GET /api/clients/:id e GET /api/clients devem retornar os campos personalizados e avatarUrl do gestor
     const getRes = await fetch(`${baseUrl}/api/clients/${client.id}`, {
       headers: { Authorization: `Bearer ${userToken}` },
     });
     assert.equal(getRes.status, 200);
     const getJson = (await getRes.json()) as {
-      client: { avatarUrl: string | null; bannerUrl: string | null; location: string | null };
+      client: {
+        avatarUrl: string | null;
+        bannerUrl: string | null;
+        location: string | null;
+        manager?: { avatarUrl?: string | null } | null;
+      };
     };
     assert.equal(getJson.client.avatarUrl, adminJson.client.avatarUrl);
     assert.equal(getJson.client.bannerUrl, adminJson.client.bannerUrl);
     assert.equal(getJson.client.location, "Curitiba, PR");
+    assert.equal(getJson.client.manager?.avatarUrl, `/uploads/test-mgr-${ts}.png`);
+
+    const listRes = await fetch(`${baseUrl}/api/clients`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listJson = (await listRes.json()) as Array<{
+      id: string;
+      manager?: { avatarUrl?: string | null } | null;
+    }>;
+    const listedClient = listJson.find((c) => c.id === client.id);
+    assert.equal(listedClient?.manager?.avatarUrl, `/uploads/test-mgr-${ts}.png`);
 
     console.log("✔ Todos os testes de personalização e RBAC de perfil de cliente passaram.");
   } finally {

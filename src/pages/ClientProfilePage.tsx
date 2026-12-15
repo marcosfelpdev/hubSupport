@@ -550,8 +550,16 @@ export default function ClientProfilePage() {
                   to={`/dashboard/perfil/${client.manager.id}`}
                   className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#161f33] border border-slate-200 dark:border-slate-800 hover:border-brand-accent/60 dark:hover:border-slate-600 shadow-2xs transition-colors"
                 >
-                  <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0">
-                    {getInitials(client.manager.name)}
+                  <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-200 dark:border-indigo-800 shrink-0 overflow-hidden">
+                    {client.manager.avatarUrl ? (
+                      <img
+                        src={resolveApiUrl(client.manager.avatarUrl)}
+                        alt={client.manager.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      getInitials(client.manager.name)
+                    )}
                   </div>
                   <div className="text-xs">
                     <span className="text-slate-400 dark:text-slate-500 mr-1.5 font-medium">Gestor Pessoal:</span>
