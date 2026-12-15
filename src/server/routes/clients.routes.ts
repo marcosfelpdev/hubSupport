@@ -10,6 +10,14 @@ import {
 
 const router = Router();
 
+const clientManagerSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  avatarUrl: true,
+};
+
 // GET /api/clients - Lista todos os clientes com contagem de atendimentos e reuniões
 router.get("/", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -17,7 +25,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
       orderBy: { name: "asc" },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
         _count: {
           select: {
@@ -116,7 +124,7 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
       },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
       },
     });
@@ -159,7 +167,7 @@ router.get("/:id", authenticateToken, async (req: Request, res: Response): Promi
       where: { id },
       include: {
         manager: {
-          select: { id: true, name: true, email: true, role: true },
+          select: clientManagerSelect,
         },
       },
     });
@@ -380,7 +388,7 @@ router.put(
         },
         include: {
           manager: {
-            select: { id: true, name: true, email: true, role: true },
+            select: clientManagerSelect,
           },
         },
       });

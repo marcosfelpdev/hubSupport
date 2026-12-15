@@ -356,6 +356,7 @@ export interface ClientItem {
     name: string;
     email: string;
     role?: string;
+    avatarUrl?: string | null;
   } | null;
   _count?: {
     workLogs: number;
