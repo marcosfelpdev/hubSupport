@@ -1,5 +1,73 @@
 import { prisma } from "../../lib/prisma";
 
+const DEFAULT_AGENDA_TIMEZONE = process.env.AGENDA_TIMEZONE || "America/Sao_Paulo";
+const NOTIFICATION_LEAD_MINUTES = 15;
+const NOTIFICATION_GRACE_MINUTES = -5;
+
+/**
+ * Converte data (YYYY-MM-DD) e hora (HH:mm) no fuso horário da agenda para Date UTC exato,
+ * evitando desvios quando o servidor roda em UTC (ex: Render) e os usuários estão no Brasil.
+ */
+export function parseAgendaEventDateTime(
+  dateStr: string,
+  timeStr: string,
+  timeZone: string = DEFAULT_AGENDA_TIMEZONE
+): Date | null {
+  const dateParts = dateStr.trim().split("-").map(Number);
+  const timeParts = timeStr.trim().split(":").map(Number);
+
+  if (dateParts.length !== 3 || timeParts.length < 2) return null;
+
+  const [year, month, day] = dateParts;
+  const [hours, minutes] = timeParts;
+
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    !Number.isInteger(hours) ||
+    !Number.isInteger(minutes)
+  ) {
+    return null;
+  }
+
+  const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, 0, 0);
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
+  const parts = formatter.formatToParts(new Date(utcGuess));
+  const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? NaN);
+
+  const tzHour = getPart("hour") % 24;
+  const tzAsUtc = Date.UTC(
+    getPart("year"),
+    getPart("month") - 1,
+    getPart("day"),
+    tzHour,
+    getPart("minute"),
+    getPart("second")
+  );
+
+  if (Number.isNaN(tzAsUtc)) return null;
+
+  const offsetMs = tzAsUtc - utcGuess;
+  return new Date(utcGuess - offsetMs);
+}
+
+export function isWithinNotificationWindow(eventDateTime: Date, now: Date): boolean {
+  const diffInMinutes = (eventDateTime.getTime() - now.getTime()) / (1000 * 60);
+  return diffInMinutes <= NOTIFICATION_LEAD_MINUTES && diffInMinutes >= NOTIFICATION_GRACE_MINUTES;
+}
+
 export async function checkUpcomingAgendaMeetings(): Promise<void> {
   try {
     const now = new Date();
@@ -28,22 +96,11 @@ export async function checkUpcomingAgendaMeetings(): Promise<void> {
     for (const event of pendingEvents) {
       if (!event.employeeId || !event.date || !event.time) continue;
 
-      // Decompõe a data (YYYY-MM-DD) e hora (HH:mm)
-      const dateParts = event.date.split("-").map(Number);
-      const timeParts = event.time.split(":").map(Number);
-
-      if (dateParts.length !== 3 || timeParts.length < 2) continue;
-
-      const [year, month, day] = dateParts;
-      const [hours, minutes] = timeParts;
-
-      const eventDateTime = new Date(year, month - 1, day, hours, minutes, 0, 0);
-
-      const diffInMs = eventDateTime.getTime() - now.getTime();
-      const diffInMinutes = diffInMs / (1000 * 60);
+      const eventDateTime = parseAgendaEventDateTime(event.date, event.time);
+      if (!eventDateTime) continue;
 
       // Notifica se faltar 15 minutos ou menos (com tolerância de até 5 minutos após o início)
-      if (diffInMinutes <= 15 && diffInMinutes >= -5) {
+      if (isWithinNotificationWindow(eventDateTime, now)) {
         // Cria a notificação para o funcionário responsável
         await prisma.notification.create({
           data: {

@@ -8,6 +8,14 @@ import { uploadFileFromDisk } from "../services/r2Storage";
 
 const router = Router();
 
+const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+function toMinutes(hhmm: string): number | null {
+  const match = HHMM_REGEX.exec(hhmm.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
 const TEMP_DIR = path.join(process.cwd(), "storage", "temp");
 if (!fsSync.existsSync(TEMP_DIR)) {
   fsSync.mkdirSync(TEMP_DIR, { recursive: true });
@@ -73,7 +81,7 @@ router.get("/", authenticateToken, async (req: Request, res: Response): Promise<
 // POST /api/agenda - Criação de novo compromisso na agenda compartilhada
 router.post("/", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { title, date, time, category, employeeId, clientId } = req.body;
+    const { title, date, time, endTime, category, employeeId, clientId, notes } = req.body;
 
     if (!title || typeof title !== "string" || !title.trim()) {
       res.status(400).json({ error: "O título do compromisso é obrigatório." });
@@ -88,6 +96,30 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
     if (!time || typeof time !== "string" || !time.trim()) {
       res.status(400).json({ error: "O horário do compromisso é obrigatório." });
       return;
+    }
+
+    const startMinutes = toMinutes(time);
+    if (startMinutes === null) {
+      res.status(400).json({ error: "Horário de início inválido (use HH:mm)." });
+      return;
+    }
+
+    let cleanEndTime: string | null = null;
+    if (endTime !== undefined && endTime !== null && String(endTime).trim() !== "") {
+      if (typeof endTime !== "string") {
+        res.status(400).json({ error: "Horário de término inválido (use HH:mm)." });
+        return;
+      }
+      const endMinutes = toMinutes(endTime);
+      if (endMinutes === null) {
+        res.status(400).json({ error: "Horário de término inválido (use HH:mm)." });
+        return;
+      }
+      if (endMinutes <= startMinutes) {
+        res.status(400).json({ error: "O horário de término deve ser maior que o horário de início." });
+        return;
+      }
+      cleanEndTime = endTime.trim();
     }
 
     if (!category || typeof category !== "string" || !category.trim()) {
@@ -131,7 +163,9 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
         title: title.trim(),
         date: date.trim(),
         time: time.trim(),
+        endTime: cleanEndTime,
         category: category.trim(),
+        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
         completed: false,
         employeeId: cleanEmployeeId,
         createdById: user.id,
@@ -173,7 +207,17 @@ router.post("/", authenticateToken, async (req: Request, res: Response): Promise
 router.patch("/:id", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
-    const { completed, title, date, time, category, employeeId, clientId, notes, media, completedAt } = req.body;
+    const { completed, title, date, time, endTime, category, employeeId, clientId, notes, media, completedAt } = req.body;
+
+    const existingEvent = await prisma.agendaEvent.findUnique({
+      where: { id },
+      select: { date: true, time: true, endTime: true, employeeId: true },
+    });
+
+    if (!existingEvent) {
+      res.status(404).json({ error: "Compromisso não encontrado na agenda." });
+      return;
+    }
 
     const dataToUpdate: Record<string, unknown> = {};
 
@@ -203,11 +247,43 @@ router.patch("/:id", authenticateToken, async (req: Request, res: Response): Pro
     }
 
     if (date && typeof date === "string" && date.trim()) {
-      dataToUpdate.date = date.trim();
+      const nextDate = date.trim();
+      dataToUpdate.date = nextDate;
+      if (nextDate !== existingEvent.date) {
+        dataToUpdate.notificationSent = false;
+      }
     }
 
     if (time && typeof time === "string" && time.trim()) {
-      dataToUpdate.time = time.trim();
+      const nextTime = time.trim();
+      if (toMinutes(nextTime) === null) {
+        res.status(400).json({ error: "Horário de início inválido (use HH:mm)." });
+        return;
+      }
+      dataToUpdate.time = nextTime;
+      if (nextTime !== existingEvent.time) {
+        dataToUpdate.notificationSent = false;
+      }
+    }
+
+    if (endTime !== undefined) {
+      if (endTime === null || String(endTime).trim() === "") {
+        dataToUpdate.endTime = null;
+      } else if (typeof endTime === "string") {
+        const nextEnd = endTime.trim();
+        const endMinutes = toMinutes(nextEnd);
+        const effectiveStart = (dataToUpdate.time as string | undefined) ?? existingEvent.time;
+        const startMinutes = toMinutes(effectiveStart);
+        if (endMinutes === null) {
+          res.status(400).json({ error: "Horário de término inválido (use HH:mm)." });
+          return;
+        }
+        if (startMinutes !== null && endMinutes <= startMinutes) {
+          res.status(400).json({ error: "O horário de término deve ser maior que o horário de início." });
+          return;
+        }
+        dataToUpdate.endTime = nextEnd;
+      }
     }
 
     if (category && typeof category === "string" && category.trim()) {
@@ -215,9 +291,12 @@ router.patch("/:id", authenticateToken, async (req: Request, res: Response): Pro
     }
 
     if (employeeId !== undefined) {
-      dataToUpdate.employeeId = employeeId && typeof employeeId === "string" && employeeId.trim() ? employeeId.trim() : null;
-      // Reseta aviso de notificação se trocar funcionário
-      dataToUpdate.notificationSent = false;
+      const nextEmployeeId =
+        employeeId && typeof employeeId === "string" && employeeId.trim() ? employeeId.trim() : null;
+      dataToUpdate.employeeId = nextEmployeeId;
+      if (nextEmployeeId !== existingEvent.employeeId) {
+        dataToUpdate.notificationSent = false;
+      }
     }
 
     if (clientId !== undefined) {

@@ -18,6 +18,10 @@ model User {
   password         String
   role             String                 @default("USER") // "ADMIN", "USER", "TECHNICIAN", "MANAGER"
   active           Boolean                @default(true)
+  avatarUrl        String?
+  bannerUrl        String?
+  location         String?
+  birthDate        String?                // YYYY-MM-DD
   createdAt        DateTime               @default(now())
   notifications    Notification[]
   workLogs         WorkLog[]
@@ -122,6 +126,7 @@ model AgendaEvent {
   id               String    @id @default(cuid())
   date             String    // YYYY-MM-DD
   time             String    // HH:mm
+  endTime          String?   // HH:mm (término da reunião)
   title            String
   category         String    // "Reunião" | "Atendimento" | "Técnico" | "Lembrete"
   completed        Boolean   @default(false)
@@ -153,6 +158,9 @@ model WorkLogStatusHistory {
 model Client {
   id        String        @id @default(cuid())
   name      String        @unique
+  avatarUrl String?
+  bannerUrl String?
+  location  String?
   managerId String?
   manager   User?         @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
   createdAt DateTime      @default(now())

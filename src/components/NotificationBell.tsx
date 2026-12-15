@@ -17,56 +17,106 @@ function formatRelativeTime(date: Date | string) {
   return `há ${diffInDays}d`;
 }
 
-// Reproduz um som suave e moderno de notificação (dois tons harmônicos)
-function playNotificationSound() {
+const ALERTED_MEETINGS_STORAGE_KEY = "hubsupport:alerted_meeting_notifications";
+let sharedAudioContext: AudioContext | null = null;
+
+function isAgendaNotification(item: NotificationItem): boolean {
+  const title = item.title.toLowerCase();
+  return title.includes("reunião") || title.includes("agenda") || title.includes("lembrete");
+}
+
+function getSharedAudioContext(): AudioContext | null {
+  const AudioContextClass =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!sharedAudioContext || sharedAudioContext.state === "closed") {
+    sharedAudioContext = new AudioContextClass();
+  }
+  return sharedAudioContext;
+}
+
+function unlockAudioContext(): void {
+  const ctx = getSharedAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    ctx.resume().catch(() => {});
+  }
+}
+
+function playTone(
+  ctx: AudioContext,
+  frequency: number,
+  startOffset: number,
+  duration: number,
+  peakGain: number
+) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const startTime = ctx.currentTime + startOffset;
+
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(frequency, startTime);
+
+  gain.gain.setValueAtTime(0, startTime);
+  gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start(startTime);
+  osc.stop(startTime + duration);
+}
+
+// Reproduz som de notificação (para reuniões usa alerta duplo de 3 tons harmônicos)
+async function playNotificationSound(isMeeting = false) {
   try {
-    const AudioContextClass =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextClass) return;
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
 
-    const ctx = new AudioContextClass();
-
-    // Desbloqueia caso esteja suspenso
     if (ctx.state === "suspended") {
-      ctx.resume();
+      await ctx.resume();
     }
 
-    // 1º Tom (E5 - 659.25Hz)
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
+    if (isMeeting) {
+      // Alerta sonoro mais evidente para reuniões (E5 -> A5 -> C#6, repetido 2x)
+      const notes = [
+        { freq: 659.25, offset: 0, dur: 0.25 },
+        { freq: 880, offset: 0.12, dur: 0.28 },
+        { freq: 1108.73, offset: 0.24, dur: 0.36 },
+        { freq: 659.25, offset: 0.65, dur: 0.25 },
+        { freq: 880, offset: 0.77, dur: 0.28 },
+        { freq: 1108.73, offset: 0.89, dur: 0.45 },
+      ];
+      for (const note of notes) {
+        playTone(ctx, note.freq, note.offset, note.dur, 0.35);
+      }
+      return;
+    }
 
-    osc1.type = "sine";
-    osc1.frequency.setValueAtTime(659.25, ctx.currentTime);
-
-    gain1.gain.setValueAtTime(0, ctx.currentTime);
-    gain1.gain.linearRampToValueAtTime(0.25, ctx.currentTime + 0.02);
-    gain1.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
-
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-
-    osc1.start(ctx.currentTime);
-    osc1.stop(ctx.currentTime + 0.28);
-
-    // 2º Tom mais agudo e brilhante (A5 - 880Hz)
-    const osc2 = ctx.createOscillator();
-    const gain2 = ctx.createGain();
-
-    osc2.type = "sine";
-    osc2.frequency.setValueAtTime(880, ctx.currentTime + 0.08);
-
-    gain2.gain.setValueAtTime(0, ctx.currentTime + 0.08);
-    gain2.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.1);
-    gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-
-    osc2.connect(gain2);
-    gain2.connect(ctx.destination);
-
-    osc2.start(ctx.currentTime + 0.08);
-    osc2.stop(ctx.currentTime + 0.5);
+    playTone(ctx, 659.25, 0, 0.28, 0.25);
+    playTone(ctx, 880, 0.08, 0.42, 0.3);
   } catch (err) {
     console.warn("Não foi possível reproduzir som de notificação:", err);
+  }
+}
+
+function loadAlertedMeetingIds(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(ALERTED_MEETINGS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((id) => typeof id === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveAlertedMeetingIds(ids: Set<string>): void {
+  try {
+    sessionStorage.setItem(ALERTED_MEETINGS_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-50)));
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -76,26 +126,62 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [activeMeetingAlert, setActiveMeetingAlert] = useState<NotificationItem | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const previousUnreadRef = useRef<number | null>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const alertedMeetingIdsRef = useRef<Set<string>>(loadAlertedMeetingIds());
   const isInitialLoadRef = useRef(true);
   const navigate = useNavigate();
+
+  // Desbloqueia o AudioContext na primeira interação do usuário para evitar bloqueio de autoplay
+  useEffect(() => {
+    const handleGesture = () => unlockAudioContext();
+    window.addEventListener("pointerdown", handleGesture, { passive: true });
+    window.addEventListener("keydown", handleGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", handleGesture);
+      window.removeEventListener("keydown", handleGesture);
+    };
+  }, []);
 
   async function fetchNotifications(isFirst = false) {
     try {
       const data = await api.notifications.getAll();
       if (data) {
         const count = data.unreadCount;
+        const list = data.notifications;
 
-        // Se houver novas notificações não lidas (após a carga inicial), toca o som
-        if (!isFirst && !isInitialLoadRef.current && previousUnreadRef.current !== null) {
-          if (count > previousUnreadRef.current) {
-            playNotificationSound();
+        if (isFirst || isInitialLoadRef.current) {
+          list.forEach((n) => seenIdsRef.current.add(n.id));
+          const pendingMeeting = list.find(
+            (n) => !n.read && isAgendaNotification(n) && !alertedMeetingIdsRef.current.has(n.id)
+          );
+          if (pendingMeeting) {
+            alertedMeetingIdsRef.current.add(pendingMeeting.id);
+            saveAlertedMeetingIds(alertedMeetingIdsRef.current);
+            setActiveMeetingAlert(pendingMeeting);
+            void playNotificationSound(true);
+          }
+        } else {
+          const newUnread = list.filter((n) => !n.read && !seenIdsRef.current.has(n.id));
+          list.forEach((n) => seenIdsRef.current.add(n.id));
+
+          if (newUnread.length > 0) {
+            const newMeeting = newUnread.find(
+              (n) => isAgendaNotification(n) && !alertedMeetingIdsRef.current.has(n.id)
+            );
+            if (newMeeting) {
+              alertedMeetingIdsRef.current.add(newMeeting.id);
+              saveAlertedMeetingIds(alertedMeetingIdsRef.current);
+              setActiveMeetingAlert(newMeeting);
+              void playNotificationSound(true);
+            } else {
+              void playNotificationSound(false);
+            }
           }
         }
 
-        previousUnreadRef.current = count;
-        setNotifications(data.notifications);
+        setNotifications(list);
         setUnreadCount(count);
         isInitialLoadRef.current = false;
       }
@@ -141,6 +227,8 @@ export default function NotificationBell() {
 
     if (item.workLogId) {
       navigate(`/dashboard/tecnico?id=${item.workLogId}`);
+    } else if (isAgendaNotification(item)) {
+      navigate(`/dashboard/calendario`);
     } else {
       navigate(`/dashboard`);
     }
@@ -263,10 +351,7 @@ export default function NotificationBell() {
               </div>
             ) : (
               notifications.map((item) => {
-                const isAgendaReminder =
-                  item.title.toLowerCase().includes("reunião") ||
-                  item.title.toLowerCase().includes("agenda") ||
-                  item.title.toLowerCase().includes("lembrete");
+                const isAgendaReminder = isAgendaNotification(item);
 
                 return (
                   <div
@@ -352,6 +437,51 @@ export default function NotificationBell() {
                 );
               })
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Aviso flutuante para notificação de reunião junto do alerta sonoro */}
+      {activeMeetingAlert && (
+        <div
+          role="alert"
+          className="fixed top-16 right-6 z-50 w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#111726] border border-purple-300 dark:border-purple-700/70 rounded-2xl shadow-2xl p-4 flex items-start gap-3 animate-fade-in"
+        >
+          <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wide">
+              {activeMeetingAlert.title}
+            </p>
+            <p className="text-sm text-slate-700 dark:text-slate-200 mt-1 leading-snug">
+              {activeMeetingAlert.message}
+            </p>
+            <div className="flex items-center gap-2 mt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const alertItem = activeMeetingAlert;
+                  setActiveMeetingAlert(null);
+                  void handleNotificationClick(alertItem);
+                }}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white transition-colors cursor-pointer"
+              >
+                Abrir Agenda
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMeetingAlert(null)}
+                className="text-xs font-medium px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Dispensar
+              </button>
+            </div>
           </div>
         </div>
       )}

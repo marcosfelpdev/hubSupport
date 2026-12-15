@@ -1,11 +1,14 @@
+import { Link } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
 import { useScreenRecording } from "@/contexts/ScreenRecordingContext";
+import { resolveApiUrl } from "@/services/api";
 
 interface User {
   id?: string | null;
   name?: string | null;
   email?: string | null;
   role?: string | null;
+  avatarUrl?: string | null;
 }
 
 export default function TopBar({ user }: { user: User }) {
@@ -49,11 +52,31 @@ export default function TopBar({ user }: { user: User }) {
         {/* Separador sutil */}
         <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
 
-        {/* Perfil Mini */}
-        <div className="flex items-center gap-2.5 pl-1">
+        {/* Perfil Mini (link para o perfil) */}
+        <Link
+          to={isRecording ? "#" : "/dashboard/perfil"}
+          onClick={(e) => {
+            if (isRecording) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          title={
+            isRecording
+              ? "Finalize a gravação de tela antes de acessar o perfil"
+              : "Abrir meu perfil"
+          }
+          className={`flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl transition-colors ${
+            isRecording
+              ? "opacity-50 cursor-not-allowed"
+              : "hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer"
+          }`}
+        >
           <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shadow-2xs ${
-              user.role === "ADMIN"
+            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shadow-2xs overflow-hidden shrink-0 ${
+              user.avatarUrl
+                ? "bg-slate-200 dark:bg-slate-800"
+                : user.role === "ADMIN"
                 ? "bg-gradient-to-br from-amber-500 to-amber-600"
                 : user.role === "MANAGER"
                 ? "bg-gradient-to-br from-purple-500 to-purple-600"
@@ -62,7 +85,15 @@ export default function TopBar({ user }: { user: User }) {
                 : "bg-gradient-to-br from-indigo-500 to-indigo-600"
             }`}
           >
-            {initials}
+            {user.avatarUrl ? (
+              <img
+                src={resolveApiUrl(user.avatarUrl)}
+                alt={user.name || "Avatar"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              initials
+            )}
           </div>
           <div className="hidden md:block text-left">
             <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-tight truncate max-w-[120px]">
@@ -80,7 +111,7 @@ export default function TopBar({ user }: { user: User }) {
                 : "Colaborador"}
             </p>
           </div>
-        </div>
+        </Link>
       </div>
     </header>
   );

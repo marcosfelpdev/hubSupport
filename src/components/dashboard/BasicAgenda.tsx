@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { Link } from "react-router-dom";
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   User,
   Building2,
   RotateCw,
+  Maximize2,
 } from "lucide-react";
 import { api, AgendaEventItem, EmployeeItem, ClientItem } from "../../services/api";
 import { MeetingCompletionModal } from "./MeetingCompletionModal";
@@ -317,9 +319,14 @@ export const BasicAgenda: React.FC = () => {
             {isRefreshing && (
               <RotateCw size={12} className="animate-spin text-sky-600 dark:text-sky-400" />
             )}
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 uppercase tracking-wider">
-              Compartilhada
-            </span>
+            <Link
+              to="/dashboard/calendario"
+              title="Abrir tela completa do Calendário"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors"
+            >
+              <Maximize2 size={10} />
+              <span>Expandir</span>
+            </Link>
           </div>
         </div>
 
@@ -566,6 +573,7 @@ export const BasicAgenda: React.FC = () => {
                     <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                       <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                         <Clock size={10} className="text-slate-400 dark:text-slate-500" /> {evt.time}
+                        {evt.endTime ? ` – ${evt.endTime}` : ""}
                       </span>
                       <span
                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${catConfig.badgeClass}`}
