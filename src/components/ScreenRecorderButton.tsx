@@ -39,10 +39,12 @@ export default function ScreenRecorderButton({
   // Estados da trava de áudio do sistema
   const [showAudioRequiredModal, setShowAudioRequiredModal] = useState(false);
   const [audioBlockReason, setAudioBlockReason] = useState<"not_enabled" | "window_selected" | "general">("not_enabled");
+  const [isWindows, setIsWindows] = useState(true);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
+  const pendingDisplayStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -60,6 +62,9 @@ export default function ScreenRecorderButton({
 
     stopMediaStream(displayStreamRef.current);
     displayStreamRef.current = null;
+
+    stopMediaStream(pendingDisplayStreamRef.current);
+    pendingDisplayStreamRef.current = null;
 
     stopMediaStream(micStreamRef.current);
     micStreamRef.current = null;
@@ -91,86 +96,17 @@ export default function ScreenRecorderButton({
     }
   }, []);
 
-  const startRecording = async () => {
-    setErrorMessage(null);
-    setShowAudioRequiredModal(false);
-
-    if (isRecording) {
-      stopRecording();
-      return;
+  useEffect(() => {
+    if (typeof navigator !== "undefined") {
+      setIsWindows(/Win/i.test(navigator.platform || navigator.userAgent));
     }
+  }, []);
 
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
-      setErrorMessage("Seu navegador não suporta captura de tela nativa.");
-      return;
-    }
-
+  const beginRecordingWithDisplayStream = async (displayStream: MediaStream) => {
     try {
-      // 1. Captura a tela com diretivas otimizadas para Chromium (Chrome, Edge):
-      // - displaySurface: "monitor" prioriza a aba 'Tela inteira'
-      // - systemAudio: "include" instrui o navegador a marcar e requerer o áudio do sistema
-      // - selfBrowserSurface: "exclude" previne capturar a aba do HubSupport em loop
-      const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
-        video: {
-          displaySurface: "monitor",
-        },
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        systemAudio: "include",
-        selfBrowserSurface: "exclude",
-        surfaceSwitching: "include",
-        monitorTypeSurfaces: "include",
-      };
-
-      let displayStream: MediaStream;
-      try {
-        displayStream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
-      } catch (displayErr) {
-        const err = displayErr as Error;
-        if (err.name === "NotAllowedError") {
-          console.log("Seleção de tela cancelada pelo suporte.");
-          return;
-        }
-        console.error("Erro ao solicitar captura de tela:", displayErr);
-        setErrorMessage(err.message || "Não foi possível abrir o seletor de tela.");
-        return;
-      }
-
-      // =========================================================================
-      // TRAVA DE SEGURANÇA: ÁUDIO DO SISTEMA OBRIGATÓRIO PARA TRANSCRIÇÃO DE IA
-      // Se o operador não ativou a chave "Compartilhar com áudio do sistema"
-      // ou selecionou uma janela individual sem áudio, a gravação é travada na hora!
-      // =========================================================================
-      const displayAudioTracks = displayStream.getAudioTracks();
-      if (displayAudioTracks.length === 0) {
-        const videoTrack = displayStream.getVideoTracks()[0];
-        const settings = videoTrack?.getSettings?.();
-        const surface = settings?.displaySurface;
-
-        // Finaliza imediatamente todas as trilhas abertas para não manter a gravação ativa
-        displayStream.getTracks().forEach((track) => {
-          try {
-            track.stop();
-          } catch {
-            // ignore
-          }
-        });
-        displayStreamRef.current = null;
-
-        if (surface === "window") {
-          setAudioBlockReason("window_selected");
-        } else {
-          setAudioBlockReason("not_enabled");
-        }
-
-        setShowAudioRequiredModal(true);
-        return;
-      }
-
+      pendingDisplayStreamRef.current = null;
       displayStreamRef.current = displayStream;
+      const displayAudioTracks = displayStream.getAudioTracks();
 
       // 2. Captura o microfone do suporte para registrar sua fala durante o atendimento (opcional)
       let micStream: MediaStream | null = null;
@@ -269,6 +205,101 @@ export default function ScreenRecorderButton({
       timerRef.current = setInterval(() => {
         setElapsedSeconds((prev) => prev + 1);
       }, 1000);
+    } catch (err: unknown) {
+      cleanupStream();
+      setIsRecording(false);
+      setGlobalIsRecording(false);
+      const error = err as Error;
+      if (error.name === "NotAllowedError") {
+        console.log("Gravação cancelada pelo usuário.");
+      } else {
+        console.error("Erro ao iniciar gravação de tela:", err);
+        setErrorMessage(error.message || "Não foi possível iniciar a gravação.");
+      }
+    }
+  };
+
+  const closeAudioModal = () => {
+    stopMediaStream(pendingDisplayStreamRef.current);
+    pendingDisplayStreamRef.current = null;
+    setShowAudioRequiredModal(false);
+  };
+
+  const startRecording = async () => {
+    setErrorMessage(null);
+    setShowAudioRequiredModal(false);
+    stopMediaStream(pendingDisplayStreamRef.current);
+    pendingDisplayStreamRef.current = null;
+
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
+      setErrorMessage("Seu navegador não suporta captura de tela nativa.");
+      return;
+    }
+
+    try {
+      // 1. Captura a tela:
+      // - No Windows, displaySurface: "monitor" prioriza 'Tela inteira' (que tem áudio do sistema).
+      // - No Linux/macOS, não forçamos "monitor" para que o usuário possa escolher uma Guia do Chrome com áudio.
+      const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
+        video: isWindows
+          ? {
+              displaySurface: "monitor",
+            }
+          : true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        systemAudio: "include",
+        selfBrowserSurface: "exclude",
+        surfaceSwitching: "include",
+        monitorTypeSurfaces: "include",
+      };
+
+      let displayStream: MediaStream;
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
+      } catch (displayErr) {
+        const err = displayErr as Error;
+        if (err.name === "NotAllowedError") {
+          console.log("Seleção de tela cancelada pelo suporte.");
+          return;
+        }
+        console.error("Erro ao solicitar captura de tela:", displayErr);
+        setErrorMessage(err.message || "Não foi possível abrir o seletor de tela.");
+        return;
+      }
+
+      // =========================================================================
+      // AVISO / TRAVA OPCIONAL: ÁUDIO DO SISTEMA NÃO DETECTADO
+      // Mantemos o stream pendente para permitir tentar novamente OU continuar
+      // gravando apenas com o microfone (ex.: Firefox ou Tela Inteira no Linux).
+      // =========================================================================
+      const displayAudioTracks = displayStream.getAudioTracks();
+      if (displayAudioTracks.length === 0) {
+        const videoTrack = displayStream.getVideoTracks()[0];
+        const settings = videoTrack?.getSettings?.();
+        const surface = settings?.displaySurface;
+
+        pendingDisplayStreamRef.current = displayStream;
+
+        if (surface === "window") {
+          setAudioBlockReason("window_selected");
+        } else {
+          setAudioBlockReason("not_enabled");
+        }
+
+        setShowAudioRequiredModal(true);
+        return;
+      }
+
+      await beginRecordingWithDisplayStream(displayStream);
     } catch (err: unknown) {
       cleanupStream();
       setIsRecording(false);
@@ -410,7 +441,7 @@ export default function ScreenRecorderButton({
             {/* Botão fechar */}
             <button
               type="button"
-              onClick={() => setShowAudioRequiredModal(false)}
+              onClick={closeAudioModal}
               className="absolute top-4 right-4 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               title="Fechar"
             >
@@ -469,17 +500,29 @@ export default function ScreenRecorderButton({
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center gap-2 text-xs text-amber-300/90 font-medium">
-                <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
-                <span>Escolha <strong>Tela inteira</strong> e marque a chave acima no canto inferior esquerdo.</span>
+              <div className="mt-3 flex items-start gap-2 text-xs text-amber-300/90 font-medium">
+                <CheckCircle2 size={14} className="text-emerald-400 shrink-0 mt-0.5" />
+                <span>
+                  {isWindows ? (
+                    <>
+                      Escolha <strong>Tela inteira</strong> e marque a chave acima no canto inferior esquerdo.
+                    </>
+                  ) : (
+                    <>
+                      No Linux/macOS, use <strong>Chrome/Edge</strong>, escolha a aba{" "}
+                      <strong>Guia do navegador</strong> (ex.: Google Meet) e marque{" "}
+                      <strong>Compartilhar áudio da guia</strong>. O Firefox no Linux não captura áudio do sistema.
+                    </>
+                  )}
+                </span>
               </div>
             </div>
 
             {/* Ações */}
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setShowAudioRequiredModal(false)}
+                onClick={closeAudioModal}
                 className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Cancelar
@@ -487,8 +530,23 @@ export default function ScreenRecorderButton({
               <button
                 type="button"
                 onClick={() => {
+                  const pending = pendingDisplayStreamRef.current;
                   setShowAudioRequiredModal(false);
-                  startRecording();
+                  if (pending) {
+                    void beginRecordingWithDisplayStream(pending);
+                  } else {
+                    void startRecording();
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer"
+              >
+                Gravar sem áudio do sistema
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAudioModal();
+                  void startRecording();
                 }}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
               >
