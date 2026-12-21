@@ -44,7 +44,7 @@ export default function ScreenRecorderButton({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
-  const pendingDisplayStreamRef = useRef<MediaStream | null>(null);
+  const systemLoopbackStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -63,8 +63,8 @@ export default function ScreenRecorderButton({
     stopMediaStream(displayStreamRef.current);
     displayStreamRef.current = null;
 
-    stopMediaStream(pendingDisplayStreamRef.current);
-    pendingDisplayStreamRef.current = null;
+    stopMediaStream(systemLoopbackStreamRef.current);
+    systemLoopbackStreamRef.current = null;
 
     stopMediaStream(micStreamRef.current);
     micStreamRef.current = null;
@@ -102,27 +102,31 @@ export default function ScreenRecorderButton({
     }
   }, []);
 
-  const beginRecordingWithDisplayStream = async (displayStream: MediaStream) => {
+  const beginRecordingWithDisplayStream = async (
+    displayStream: MediaStream,
+    displayAudioTracks: MediaStreamTrack[],
+    preCapturedMicStream: MediaStream | null = null
+  ) => {
     try {
-      pendingDisplayStreamRef.current = null;
       displayStreamRef.current = displayStream;
-      const displayAudioTracks = displayStream.getAudioTracks();
 
       // 2. Captura o microfone do suporte para registrar sua fala durante o atendimento (opcional)
-      let micStream: MediaStream | null = null;
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video: false,
-        });
-        micStreamRef.current = micStream;
-      } catch (micErr) {
-        console.warn("Não foi possível acessar o microfone do suporte (gravando apenas som do sistema):", micErr);
+      let micStream: MediaStream | null = preCapturedMicStream;
+      if (!micStream) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video: false,
+          });
+        } catch (micErr) {
+          console.warn("Não foi possível acessar o microfone do suporte (gravando apenas som do sistema):", micErr);
+        }
       }
+      micStreamRef.current = micStream;
 
       // 3. Mixagem do áudio do sistema com o microfone do suporte usando AudioContext
       const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
@@ -219,17 +223,9 @@ export default function ScreenRecorderButton({
     }
   };
 
-  const closeAudioModal = () => {
-    stopMediaStream(pendingDisplayStreamRef.current);
-    pendingDisplayStreamRef.current = null;
-    setShowAudioRequiredModal(false);
-  };
-
   const startRecording = async () => {
     setErrorMessage(null);
     setShowAudioRequiredModal(false);
-    stopMediaStream(pendingDisplayStreamRef.current);
-    pendingDisplayStreamRef.current = null;
 
     if (isRecording) {
       stopRecording();
@@ -277,17 +273,68 @@ export default function ScreenRecorderButton({
       }
 
       // =========================================================================
-      // AVISO / TRAVA OPCIONAL: ÁUDIO DO SISTEMA NÃO DETECTADO
-      // Mantemos o stream pendente para permitir tentar novamente OU continuar
-      // gravando apenas com o microfone (ex.: Firefox ou Tela Inteira no Linux).
+      // TRAVA DE SEGURANÇA: ÁUDIO DO SISTEMA OBRIGATÓRIO PARA TRANSCRIÇÃO DE IA
+      // Se o getDisplayMedia não trouxe áudio (ex.: Tela Inteira no Linux/Firefox),
+      // tentamos capturar pelo dispositivo virtual de loopback (HubSupport System Audio).
+      // Se ainda assim não houver áudio do sistema, a gravação é bloqueada.
       // =========================================================================
-      const displayAudioTracks = displayStream.getAudioTracks();
+      let displayAudioTracks = displayStream.getAudioTracks();
+      let preCapturedMicStream: MediaStream | null = null;
+
+      if (displayAudioTracks.length === 0 && navigator.mediaDevices?.enumerateDevices) {
+        try {
+          preCapturedMicStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video: false,
+          });
+        } catch {
+          // Mesmo sem microfone, ainda tentamos enumerar dispositivos caso já haja permissão prévia
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const loopbackDevice = devices.find(
+            (d) =>
+              d.kind === "audioinput" &&
+              /hubsupport\s*system\s*audio|system\s*audio|loopback/i.test(d.label)
+          );
+
+          if (loopbackDevice) {
+            const loopbackStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                deviceId: { exact: loopbackDevice.deviceId },
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+              },
+              video: false,
+            });
+            if (loopbackStream.getAudioTracks().length > 0) {
+              systemLoopbackStreamRef.current = loopbackStream;
+              displayAudioTracks = loopbackStream.getAudioTracks();
+            } else {
+              stopMediaStream(loopbackStream);
+            }
+          }
+        } catch (loopbackErr) {
+          console.warn("Falha ao capturar dispositivo de áudio do sistema (loopback):", loopbackErr);
+        }
+      }
+
       if (displayAudioTracks.length === 0) {
         const videoTrack = displayStream.getVideoTracks()[0];
         const settings = videoTrack?.getSettings?.();
         const surface = settings?.displaySurface;
 
-        pendingDisplayStreamRef.current = displayStream;
+        stopMediaStream(displayStream);
+        stopMediaStream(preCapturedMicStream);
+        stopMediaStream(systemLoopbackStreamRef.current);
+        displayStreamRef.current = null;
+        systemLoopbackStreamRef.current = null;
 
         if (surface === "window") {
           setAudioBlockReason("window_selected");
@@ -299,7 +346,7 @@ export default function ScreenRecorderButton({
         return;
       }
 
-      await beginRecordingWithDisplayStream(displayStream);
+      await beginRecordingWithDisplayStream(displayStream, displayAudioTracks, preCapturedMicStream);
     } catch (err: unknown) {
       cleanupStream();
       setIsRecording(false);
@@ -441,7 +488,7 @@ export default function ScreenRecorderButton({
             {/* Botão fechar */}
             <button
               type="button"
-              onClick={closeAudioModal}
+              onClick={() => setShowAudioRequiredModal(false)}
               className="absolute top-4 right-4 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               title="Fechar"
             >
@@ -519,10 +566,10 @@ export default function ScreenRecorderButton({
             </div>
 
             {/* Ações */}
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={closeAudioModal}
+                onClick={() => setShowAudioRequiredModal(false)}
                 className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Cancelar
@@ -530,22 +577,7 @@ export default function ScreenRecorderButton({
               <button
                 type="button"
                 onClick={() => {
-                  const pending = pendingDisplayStreamRef.current;
                   setShowAudioRequiredModal(false);
-                  if (pending) {
-                    void beginRecordingWithDisplayStream(pending);
-                  } else {
-                    void startRecording();
-                  }
-                }}
-                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer"
-              >
-                Gravar sem áudio do sistema
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  closeAudioModal();
                   void startRecording();
                 }}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
