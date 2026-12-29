@@ -4,6 +4,7 @@ import { app } from "./app";
 import { startAgendaNotificationJob, stopAgendaNotificationJob } from "./jobs/agendaNotificationJob";
 import { phoneFinderRuntime } from "./phoneFinder";
 import { attachPhoneFinderSocketServer } from "./phoneFinder/socketServer";
+import { attachCallsSocketServer } from "./calls/socketServer";
 
 const PORT = process.env.PORT || 4000;
 
@@ -14,6 +15,7 @@ server.requestTimeout = 15 * 60 * 1000;
 server.headersTimeout = 16 * 60 * 1000;
 
 const io = attachPhoneFinderSocketServer(server, phoneFinderRuntime);
+attachCallsSocketServer(io);
 
 server.listen(PORT, () => {
   console.log(`[HubSupport Backend] Servidor Express + Socket.IO ativo em http://localhost:${PORT}`);

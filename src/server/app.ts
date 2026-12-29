@@ -17,6 +17,7 @@ import categoriesRoutes from "./routes/categories.routes";
 import cardsRoutes from "./routes/cards.routes";
 import importantLinksRoutes from "./routes/importantLinks.routes";
 import profileRoutes from "./routes/profile.routes";
+import callsRoutes from "./routes/calls.routes";
 import { getFileStream } from "./services/r2Storage";
 import { getLatestApkVersion } from "./phoneFinder/apkVersionService";
 
@@ -141,6 +142,7 @@ app.use("/api/categories", categoriesRoutes);
 app.use("/api/cards", cardsRoutes);
 app.use("/api/important-links", importantLinksRoutes);
 app.use("/api/profile", profileRoutes);
+app.use("/api/calls", callsRoutes);
 
 // Servir frontend SPA compilado se existir (Modo Produção ou Build Estática)
 const DIST_DIR = path.join(process.cwd(), "dist");
