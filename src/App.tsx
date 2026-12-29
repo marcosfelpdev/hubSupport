@@ -10,6 +10,7 @@ import DashboardOverviewPage from "./pages/DashboardOverviewPage";
 import CalendarPage from "./pages/CalendarPage";
 import DashboardPage from "./pages/DashboardPage";
 import PhoneFinderPage from "./pages/PhoneFinderPage";
+import CallsPage from "./pages/CallsPage";
 import TechnicianPage from "./pages/TechnicianPage";
 import EmployeesPage from "./pages/EmployeesPage";
 import ClientsPage from "./pages/ClientsPage";
@@ -61,6 +62,9 @@ export default function App() {
 
             {/* Menu Phone Finder */}
             <Route path="/dashboard/phone-finder" element={<PhoneFinderPage />} />
+
+            {/* Menu Chamadas */}
+            <Route path="/dashboard/chamadas" element={<CallsPage />} />
             
             <Route path="/dashboard/tecnico" element={<TechnicianPage />} />
 
