@@ -19,6 +19,7 @@ model User {
   role             String                 @default("USER") // "ADMIN", "USER", "TECHNICIAN", "MANAGER"
   active           Boolean                @default(true)
   avatarUrl        String?
+  avatarConfig     String?                @db.Text
   bannerUrl        String?
   location         String?
   birthDate        String?                // YYYY-MM-DD
