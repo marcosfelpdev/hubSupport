@@ -17,6 +17,7 @@ import {
   pickSupportedRecordingMimeType,
 } from "./calls/callRecorder";
 import {
+  ActiveRoomSummary,
   CallChatMessage,
   CallMode,
   CallRecordingResult,
@@ -31,6 +32,7 @@ import {
 } from "./calls/callTypes";
 
 export type {
+  ActiveRoomSummary,
   CallChatMessage,
   CallMode,
   CallRecordingResult,
@@ -59,6 +61,7 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
   const [users, setUsers] = useState<CallUser[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [myAvatar, setMyAvatar] = useState<AvatarConfig>(() => {
     try {
       const saved = localStorage.getItem(AVATAR_LOCAL_KEY);
@@ -502,6 +505,7 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
         socketRef.current = null;
       }
       setSocketConnected(false);
+      setActiveRooms([]);
       return;
     }
 
@@ -544,6 +548,11 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
           return Array.from(set);
         });
       }
+    };
+
+    const handleRoomsUpdated = (payload: any) => {
+      if (!Array.isArray(payload)) return;
+      setActiveRooms(payload);
     };
 
     const handleAvatarUpdated = (payload: any) => {
@@ -787,6 +796,8 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
     socket.on("disconnect", () => setSocketConnected(false));
     socket.on("presence:list", handlePresenceList);
     socket.on("presence:updated", handlePresenceUpdated);
+    socket.on("rooms:list", handleRoomsUpdated);
+    socket.on("rooms:updated", handleRoomsUpdated);
     socket.on("user:avatar-updated", handleAvatarUpdated);
     socket.on("call:incoming", handleIncomingCall);
     socket.on("call:accepted", handleCallAccepted);
@@ -1320,6 +1331,7 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
       users,
       isLoadingUsers,
       onlineUserIds,
+      activeRooms,
       myAvatar,
       updateMyAvatar,
       refreshUsers,
@@ -1375,6 +1387,7 @@ export function CallsProvider({ children }: { children: React.ReactNode }): Reac
       users,
       isLoadingUsers,
       onlineUserIds,
+      activeRooms,
       myAvatar,
       updateMyAvatar,
       refreshUsers,

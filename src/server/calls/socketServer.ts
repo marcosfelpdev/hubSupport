@@ -7,6 +7,8 @@ import {
   parseAvatarConfig,
 } from "./avatarValidation";
 import type {
+  ActiveRoomPeerSummary,
+  ActiveRoomSummary,
   AvatarConfig,
   CallAcceptPayload,
   CallCancelPayload,
@@ -169,6 +171,44 @@ function buildPresenceList(): PresenceUser[] {
   return list;
 }
 
+function buildActiveRoomsList(): ActiveRoomSummary[] {
+  const list: ActiveRoomSummary[] = [];
+  for (const [roomId, sockets] of activeRooms.entries()) {
+    if (sockets.size === 0) {
+      continue;
+    }
+    const seenUsers = new Set<string>();
+    const peers: ActiveRoomPeerSummary[] = [];
+    for (const sid of sockets) {
+      const candidate = socketMeta.get(sid);
+      if (!candidate || seenUsers.has(candidate.userId)) {
+        continue;
+      }
+      seenUsers.add(candidate.userId);
+      peers.push({
+        userId: candidate.userId,
+        name: candidate.name,
+        avatarUrl: candidate.avatarUrl,
+        avatarConfig: candidate.avatarConfig,
+      });
+    }
+    if (peers.length === 0) {
+      continue;
+    }
+    list.push({
+      roomId,
+      participantCount: peers.length,
+      peers,
+      ownerUserId: roomId.startsWith("sala-") ? roomId.slice(5) || null : null,
+    });
+  }
+  return list;
+}
+
+function broadcastActiveRooms(callsNs: CallsNamespace): void {
+  callsNs.emit("rooms:updated", buildActiveRoomsList());
+}
+
 function toRoomPeerInfo(meta: SocketPeerMeta, roomId: string): RoomPeerInfo {
   return {
     socketId: meta.socketId,
@@ -229,6 +269,8 @@ function leaveRoomInternal(
     socketId: socket.id,
     userId: meta.userId,
   });
+
+  broadcastActiveRooms(callsNs);
 }
 
 export function broadcastUserAvatarUpdated(
@@ -314,6 +356,7 @@ export function attachCallsSocketServer(io: SocketIOServer): CallsNamespace {
 
     const presence = buildPresenceList();
     socket.emit("presence:list", presence);
+    socket.emit("rooms:list", buildActiveRoomsList());
     callsNs.emit("presence:updated", presence);
 
     socket.on("call:invite", (payload: CallInvitePayload) => {
@@ -482,6 +525,8 @@ export function attachCallsSocketServer(io: SocketIOServer): CallsNamespace {
         roomId,
         peer: toRoomPeerInfo(currentMeta, roomId),
       });
+
+      broadcastActiveRooms(callsNs);
     });
 
     socket.on("room:leave", (payload: RoomLeavePayload) => {
