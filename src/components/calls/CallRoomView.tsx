@@ -187,6 +187,7 @@ const ParticipantTile: React.FC<ParticipantTileProps> = ({
 export default function CallRoomView(): React.JSX.Element {
   const { user } = useAuth();
   const {
+    users,
     activeRoomId,
     myAvatar,
     updateMyAvatar,
@@ -241,6 +242,21 @@ export default function CallRoomView(): React.JSX.Element {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [chatMessages, drawerTab]);
+
+  const roomDisplayTitle = useMemo(() => {
+    if (!activeRoomId) return "";
+    if (activeRoomId.startsWith("sala-")) {
+      const ownerId = activeRoomId.slice(5);
+      if (ownerId === user?.id) {
+        return `Minha Sala (${user.name})`;
+      }
+      const owner = users.find((u) => u.id === ownerId);
+      if (owner) {
+        return `Sala de ${owner.name}`;
+      }
+    }
+    return activeRoomId;
+  }, [activeRoomId, user?.id, user?.name, users]);
 
   const participants = useMemo<ParticipantTileData[]>(() => {
     const localTile: ParticipantTileData = {
@@ -347,7 +363,7 @@ export default function CallRoomView(): React.JSX.Element {
           )}
           <div className="min-w-0">
             <p className="text-sm font-semibold text-white truncate">
-              Sala: <span className="font-mono text-slate-300">{activeRoomId}</span>
+              Sala: <span className="font-mono text-slate-300">{roomDisplayTitle}</span>
             </p>
           </div>
         </div>

@@ -18,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
-import { useCalls } from "../contexts/CallsContext";
+import { ActiveRoomSummary, useCalls } from "../contexts/CallsContext";
+import { getMemberRoomId } from "../contexts/calls/callTypes";
 import CallRoomView from "../components/calls/CallRoomView";
 import { Character2D } from "../components/calls/avatar/Character2D";
 import { AvatarWardrobeModal } from "../components/calls/avatar/AvatarWardrobeModal";
@@ -32,6 +33,7 @@ export default function CallsPage(): React.JSX.Element {
     users,
     isLoadingUsers,
     onlineUserIds,
+    activeRooms,
     myAvatar,
     updateMyAvatar,
     refreshUsers,
@@ -63,6 +65,38 @@ export default function CallsPage(): React.JSX.Element {
   }, [searchParams, inCall, joinRoom, setSearchParams]);
 
   const onlineSet = useMemo(() => new Set(onlineUserIds), [onlineUserIds]);
+
+  const activeRoomsById = useMemo(() => {
+    const map = new Map<string, ActiveRoomSummary>();
+    for (const room of activeRooms) {
+      map.set(room.roomId, room);
+    }
+    return map;
+  }, [activeRooms]);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, (typeof users)[number]>();
+    for (const u of users) {
+      map.set(u.id, u);
+    }
+    return map;
+  }, [users]);
+
+  const myRoomId = user?.id ? getMemberRoomId(user.id) : null;
+  const myRoomInfo = myRoomId ? activeRoomsById.get(myRoomId) : undefined;
+
+  const getRoomDisplayName = (room: ActiveRoomSummary): string => {
+    if (room.ownerUserId) {
+      if (room.ownerUserId === user?.id) {
+        return `Minha Sala (${user.name})`;
+      }
+      const owner = usersById.get(room.ownerUserId);
+      if (owner) {
+        return `Sala de ${owner.name}`;
+      }
+    }
+    return `Sala ${room.roomId}`;
+  };
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -132,6 +166,22 @@ export default function CallsPage(): React.JSX.Element {
             <Shirt className="w-4 h-4 text-brand-accent-text dark:text-slate-300" />
             <span>Meu Personagem 2D</span>
           </button>
+
+          {myRoomId && (
+            <button
+              type="button"
+              onClick={() => joinRoom(myRoomId, "video")}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+            >
+              <Users className="w-4 h-4" />
+              <span>Minha Sala</span>
+              {myRoomInfo && myRoomInfo.participantCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/20">
+                  {myRoomInfo.participantCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -344,6 +394,71 @@ export default function CallsPage(): React.JSX.Element {
         </form>
       </div>
 
+      {/* Open / Active Simultaneous Rooms (always visible) */}
+      <section className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/15 p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                activeRooms.length > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-400"
+              }`}
+            />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Salas abertas ({activeRooms.length})
+            </h2>
+          </div>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Cada membro pode conduzir um atendimento separado ao mesmo tempo
+          </span>
+        </div>
+
+        {activeRooms.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-emerald-200 dark:border-emerald-800/50 bg-white/70 dark:bg-[#111726]/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Nenhuma sala aberta no momento. Abra sua sala ou entre na sala de um colega abaixo.
+            </p>
+            {myRoomId && (
+              <button
+                type="button"
+                onClick={() => joinRoom(myRoomId, "video")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 transition-colors cursor-pointer self-start sm:self-auto"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Abrir minha sala</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {activeRooms.map((room) => (
+              <div
+                key={room.roomId}
+                className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/50 bg-white dark:bg-[#111726] p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {getRoomDisplayName(room)}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {room.participantCount}{" "}
+                    {room.participantCount === 1 ? "participante" : "participantes"}:{" "}
+                    {room.peers.map((p) => p.name.split(" ")[0]).join(", ")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => joinRoom(room.roomId, "video")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 transition-colors cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Entrar</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Team Directory */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -388,6 +503,9 @@ export default function CallsPage(): React.JSX.Element {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filteredUsers.map((member) => {
               const isOnline = onlineSet.has(member.id);
+              const memberRoomId = getMemberRoomId(member.id);
+              const memberRoom = activeRoomsById.get(memberRoomId);
+              const inMemberRoomCount = memberRoom?.participantCount ?? 0;
               return (
                 <div
                   key={member.id}
@@ -415,15 +533,28 @@ export default function CallsPage(): React.JSX.Element {
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                         {member.email}
                       </p>
-                      <span
-                        className={`inline-flex items-center gap-1 mt-1 text-[10px] font-semibold ${
-                          isOnline
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-slate-400"
-                        }`}
-                      >
-                        {isOnline ? "Online" : "Offline"}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                            isOnline
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {isOnline ? "Online" : "Offline"}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                            inMemberRoomCount > 0
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          {inMemberRoomCount > 0
+                            ? `Em atendimento (${inMemberRoomCount})`
+                            : "Sala livre"}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -443,6 +574,14 @@ export default function CallsPage(): React.JSX.Element {
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Avatar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => joinRoom(memberRoomId, "video")}
+                      className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Entrar na sala de {member.name.split(" ")[0]}</span>
                     </button>
                   </div>
                 </div>

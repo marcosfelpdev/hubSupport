@@ -98,6 +98,20 @@ export interface PresenceUser {
   socketCount: number;
 }
 
+export interface ActiveRoomPeerSummary {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  avatarConfig: AvatarConfig | null;
+}
+
+export interface ActiveRoomSummary {
+  roomId: string;
+  participantCount: number;
+  peers: ActiveRoomPeerSummary[];
+  ownerUserId: string | null;
+}
+
 export interface CallInvitePayload {
   toUserId: string;
   roomId: string;
@@ -288,6 +302,8 @@ export interface CallsClientToServerEvents {
 export interface CallsServerToClientEvents {
   "presence:list": (users: PresenceUser[]) => void;
   "presence:updated": (users: PresenceUser[]) => void;
+  "rooms:list": (rooms: ActiveRoomSummary[]) => void;
+  "rooms:updated": (rooms: ActiveRoomSummary[]) => void;
   "call:incoming": (payload: CallIncomingPayload) => void;
   "call:accepted": (payload: CallAcceptedPayload) => void;
   "call:declined": (payload: CallDeclinedPayload) => void;

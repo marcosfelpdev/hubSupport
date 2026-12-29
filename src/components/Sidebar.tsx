@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { useState } from "react";
 import { useScreenRecording } from "@/contexts/ScreenRecordingContext";
+import { useCallsOptional } from "@/contexts/CallsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Sun, Moon, Building2, Smartphone, Calendar, Video } from "lucide-react";
@@ -20,6 +21,8 @@ export default function Sidebar({ user }: { user: User }) {
   const [isHovered, setIsHovered] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const { isRecording } = useScreenRecording();
+  const calls = useCallsOptional();
+  const openRoomsCount = calls?.activeRooms.length ?? 0;
   const { logout } = useAuth();
   const { theme, setTheme } = useTheme();
 
@@ -279,6 +282,8 @@ export default function Sidebar({ user }: { user: User }) {
                       : pathname?.startsWith(item.href);
 
                     const isBlocked = isRecording && !isActive;
+                    const showRoomsBadge =
+                      item.href === "/dashboard/chamadas" && openRoomsCount > 0;
 
                     return (
                       <Link
@@ -310,7 +315,7 @@ export default function Sidebar({ user }: { user: User }) {
                         }`}
                       >
                         <span
-                          className={`w-10 h-10 shrink-0 flex items-center justify-center transition-colors ${
+                          className={`relative w-10 h-10 shrink-0 flex items-center justify-center transition-colors ${
                             isActive
                               ? "text-brand-accent-foreground dark:text-slate-900"
                               : isBlocked
@@ -319,10 +324,24 @@ export default function Sidebar({ user }: { user: User }) {
                           }`}
                         >
                           {item.icon}
+                          {!isHovered && showRoomsBadge && (
+                            <span
+                              title={`${openRoomsCount} sala(s) aberta(s)`}
+                              className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111726]"
+                            />
+                          )}
                         </span>
                         {isHovered && (
                           <span className="flex-1 truncate text-sm font-medium ml-1 animate-fade-in">
                             {item.label}
+                          </span>
+                        )}
+                        {isHovered && showRoomsBadge && !isBlocked && (
+                          <span
+                            title={`${openRoomsCount} sala(s) aberta(s)`}
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-white shrink-0 ml-2"
+                          >
+                            {openRoomsCount}
                           </span>
                         )}
                         {isHovered && isBlocked && (

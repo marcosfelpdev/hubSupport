@@ -68,11 +68,26 @@ export interface CallRecordingResult {
   mode: "call" | "fullscreen";
 }
 
+export interface ActiveRoomPeerSummary {
+  userId: string;
+  name: string;
+  avatarUrl?: string | null;
+  avatarConfig?: AvatarConfig | null;
+}
+
+export interface ActiveRoomSummary {
+  roomId: string;
+  participantCount: number;
+  peers: ActiveRoomPeerSummary[];
+  ownerUserId: string | null;
+}
+
 export interface CallsContextValue {
   socketConnected: boolean;
   users: CallUser[];
   isLoadingUsers: boolean;
   onlineUserIds: string[];
+  activeRooms: ActiveRoomSummary[];
   myAvatar: AvatarConfig;
   updateMyAvatar: (config: AvatarConfig) => Promise<void>;
   refreshUsers: () => Promise<void>;
@@ -142,4 +157,8 @@ export function normalizeAvatar(raw: unknown): AvatarConfig {
 export function generateRoomCode(): string {
   const chunk = () => Math.random().toString(36).slice(2, 5);
   return `${chunk()}-${chunk()}-${chunk()}`;
+}
+
+export function getMemberRoomId(userId: string): string {
+  return `sala-${userId}`;
 }
