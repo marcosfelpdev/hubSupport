@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useScreenRecording } from "@/contexts/ScreenRecordingContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { Sun, Moon, Building2, Smartphone, Calendar } from "lucide-react";
+import { Sun, Moon, Building2, Smartphone, Calendar, Video } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { resolveApiUrl } from "@/services/api";
 
@@ -112,6 +112,12 @@ export default function Sidebar({ user }: { user: User }) {
           label: "Localizador",
           exact: false,
           icon: <Smartphone className="w-5 h-5 shrink-0" />,
+        },
+        {
+          href: "/dashboard/chamadas",
+          label: "Chamadas",
+          exact: false,
+          icon: <Video className="w-5 h-5 shrink-0" />,
         },
       ],
     },
