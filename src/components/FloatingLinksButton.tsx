@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, ExternalLink, Link2, RefreshCw, Settings } from "lucide-react";
 import { useImportantLinks } from "../contexts/ImportantLinksContext";
+import { useCallsOptional } from "../contexts/CallsContext";
 import { ImportantLinkItem } from "../services/api";
 import { isSafeHttpUrl } from "../lib/importantLinks";
 
@@ -131,10 +132,18 @@ export function FloatingLinksPanel({
  */
 export default function FloatingLinksButton(): React.JSX.Element {
   const { links, isLoading, error, refreshLinks } = useImportantLinks();
+  const calls = useCallsOptional();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isIncomingCallVisible = Boolean(calls?.incomingCall);
+  const incomingCallOffsetPx = isIncomingCallVisible
+    ? (calls?.incomingCallHeight && calls.incomingCallHeight > 0
+        ? calls.incomingCallHeight
+        : 144) + 12
+    : 0;
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current) {
@@ -199,7 +208,12 @@ export default function FloatingLinksButton(): React.JSX.Element {
       ref={containerRef}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
-      className="fixed bottom-6 right-6 z-40 flex flex-col items-end"
+      style={{
+        transform: isIncomingCallVisible
+          ? `translateY(-${incomingCallOffsetPx}px)`
+          : "translateY(0)",
+      }}
+      className="fixed bottom-6 right-6 z-40 flex flex-col items-end transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
     >
       <button
         ref={triggerRef}
